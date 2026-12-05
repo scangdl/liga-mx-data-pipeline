@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -54,6 +53,7 @@ class OddsFetcher:
 
         # Normalize team names
         from liga_mx.data.team_names import canon_series
+
         hist["norm_home"] = canon_series(hist["home"].astype(str).str.strip().str.lower())
         hist["norm_away"] = canon_series(hist["away"].astype(str).str.strip().str.lower())
         th = canon_series(pd.Series([home]))[0].lower()

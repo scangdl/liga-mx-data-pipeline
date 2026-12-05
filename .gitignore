@@ -19,3 +19,4 @@ NOTE_*.txt
 data/.odds_api_key
 data/*.csv
 liga_mx_data/
+.env

@@ -11,11 +11,12 @@ import pandas as pd
 from pydantic import BaseModel
 from sklearn.preprocessing import StandardScaler
 
-from liga_mx.config import get_config, get_path
+from liga_mx.config import get_path
 
 
 class ModelBundle(BaseModel):
     """Container for model artifacts."""
+
     model: Any = None
     scaler: StandardScaler | None = None
     features: list[str] = []
@@ -83,7 +84,7 @@ class ModelBase:
         return path
 
     @classmethod
-    def load(cls, path: Path) -> "ModelBase":
+    def load(cls, path: Path) -> ModelBase:
         """Load model bundle from disk."""
         with open(path, "rb") as f:
             data = pickle.load(f)

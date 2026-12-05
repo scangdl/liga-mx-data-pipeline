@@ -23,6 +23,7 @@ src/liga_mx/monitoring/backtest.py
 src/liga_mx/monitoring/decay_detector.py
 src/liga_mx/notifications/__init__.py
 src/liga_mx/notifications/telegram.py
+src/liga_mx/notifications/twilio_whatsapp.py
 src/liga_mx/trading/__init__.py
 src/liga_mx/trading/odds.py
 src/liga_mx/trading/paper_trader.py

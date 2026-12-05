@@ -3,18 +3,19 @@
 from __future__ import annotations
 
 import json
-import pickle
-from datetime import datetime
-from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import structlog
 
-from liga_mx.config import get_config, get_path
-from liga_mx.features import StateBuilder, build_state_for_inference, poisson_btts_prob, _american_to_decimal
-from liga_mx.models import BTTSModel, Over25Model, OneXTwoModel
+from liga_mx.config import get_path
+from liga_mx.features import (
+    StateBuilder,
+    _american_to_decimal,
+    build_state_for_inference,
+)
+from liga_mx.models import OneXTwoModel, Over25Model
 
 log = structlog.get_logger(__name__)
 
@@ -96,9 +97,7 @@ class PaperTrader:
         self._load_models()
 
         # Master teams for name canonicalization
-        self.master_teams = set(
-            pd.read_parquet(get_path("master_parquet"))["home"].unique()
-        )
+        self.master_teams = set(pd.read_parquet(get_path("master_parquet"))["home"].unique())
 
     def _load_models(self) -> None:
         """Load all models."""
@@ -118,6 +117,7 @@ class PaperTrader:
     def _canon_team_espn(self, name: str) -> str:
         """Canonicalize ESPN team name to master format."""
         from liga_mx.data.team_names import canon_series
+
         try:
             c = canon_series(pd.Series([str(name)]))[0]
             if c in self.master_teams:
@@ -141,9 +141,12 @@ class PaperTrader:
                 ou_df = pd.read_csv(odds_path)
                 for _, r_ou in ou_df.iterrows():
                     try:
-                        d_ou = pd.to_datetime(r_ou["commence"], utc=True).tz_convert(
-                            "America/Mexico_City"
-                        ).tz_localize(None).normalize()
+                        d_ou = (
+                            pd.to_datetime(r_ou["commence"], utc=True)
+                            .tz_convert("America/Mexico_City")
+                            .tz_localize(None)
+                            .normalize()
+                        )
                     except Exception:
                         continue
                     ou_api[(d_ou, str(r_ou["home"]), str(r_ou["away"]))] = r_ou
@@ -157,7 +160,11 @@ class PaperTrader:
         """Extract odds for a fixture and market."""
         # 1) Odds API multi-book
         for (d_ou, h_ou, a_ou), r_ou in ou_api.items():
-            if d_ou == d_local and self._canon_team_espn(h_ou) == home and self._canon_team_espn(a_ou) == away:
+            if (
+                d_ou == d_local
+                and self._canon_team_espn(h_ou) == home
+                and self._canon_team_espn(a_ou) == away
+            ):
                 if market == "over25":
                     try:
                         med = float(r_ou.get("over25_med"))
@@ -178,7 +185,6 @@ class PaperTrader:
                 break
 
         # 2) Fallback ESPN DraftKings
-        from liga_mx.features import _american_to_decimal
         if market == "over25":
             dec = _american_to_decimal(fx.get("over_ml"))
             line = fx.get("line")
@@ -194,8 +200,7 @@ class PaperTrader:
     def _fixture_features(self, home: str, away: str, d_local: pd.Timestamp) -> dict:
         """Build feature dict for a fixture using StateBuilder."""
         sb = StateBuilder.from_state(
-            pd.read_parquet(get_path("master_parquet")).sort_values("date"),
-            self.state
+            pd.read_parquet(get_path("master_parquet")).sort_values("date"), self.state
         )
         # We need to process up to the fixture date to get correct state
         # For simplicity, use the pre-built state snapshot
@@ -206,11 +211,24 @@ class PaperTrader:
         last_match = {k: v for k, v in self.state["last_match"].items()}
         hist = {k: list(v) for k, v in self.state["hist"].items()}
         ewma = {k: {r: list(v) for r, v in v.items()} for k, v in self.state["ewma"].items()}
-        team_state = {k: {"opp_elo": list(v["opp_elo"]), "dates": list(v["dates"])} for k, v in self.state["team_state"].items()}
-        tabla_torneo = {k: {tk: list(tv) for tk, tv in v.items()} for k, v in self.state["tabla_torneo"].items()}
+        team_state = {
+            k: {"opp_elo": list(v["opp_elo"]), "dates": list(v["dates"])}
+            for k, v in self.state["team_state"].items()
+        }
+        tabla_torneo = {
+            k: {tk: list(tv) for tk, tv in v.items()} for k, v in self.state["tabla_torneo"].items()
+        }
         h2h = {k: list(v) for k, v in self.state["h2h"].items()}
-        lgf_h = float(self.state["lgf_h"]) if isinstance(self.state["lgf_h"], (int, float)) else float(np.mean(self.state["lgf_h"]))
-        lgf_a = float(self.state["lgf_a"]) if isinstance(self.state["lgf_a"], (int, float)) else float(np.mean(self.state["lgf_a"]))
+        lgf_h = (
+            float(self.state["lgf_h"])
+            if isinstance(self.state["lgf_h"], (int, float))
+            else float(np.mean(self.state["lgf_h"]))
+        )
+        lgf_a = (
+            float(self.state["lgf_a"])
+            if isinstance(self.state["lgf_a"], (int, float))
+            else float(np.mean(self.state["lgf_a"]))
+        )
         current_tor_id = self.state.get("current_tor_id")
 
         def _form_features(team: str) -> dict:
@@ -260,7 +278,11 @@ class PaperTrader:
         def _sos_cong(team: str, d: pd.Timestamp) -> tuple[float, int]:
             st = team_state.get(team)
             sos = float(np.mean(st["opp_elo"][-5:])) if st and st.get("opp_elo") else np.nan
-            cong = sum(1 for x in st["dates"][-5:] if (d - x).days <= 14) if st and st.get("dates") else 0
+            cong = (
+                sum(1 for x in st["dates"][-5:] if (d - x).days <= 14)
+                if st and st.get("dates")
+                else 0
+            )
             return sos, cong
 
         gh = _form_features(home)
@@ -341,18 +363,21 @@ class PaperTrader:
 
             home = self._canon_team_espn(fx["home"])
             away = self._canon_team_espn(fx["away"])
-            d_local = pd.to_datetime(fx["date"], utc=True).tz_convert(
-                "America/Mexico_City"
-            ).tz_localize(None).normalize()
+            d_local = (
+                pd.to_datetime(fx["date"], utc=True)
+                .tz_convert("America/Mexico_City")
+                .tz_localize(None)
+                .normalize()
+            )
 
             key = (d_local, home, away)
 
             # Check if already processed
             if len(trades) > 0:
                 done = trades[
-                    (trades["date"] == str(d_local.date())) &
-                    (trades["home"] == home) &
-                    (trades["away"] == away)
+                    (trades["date"] == str(d_local.date()))
+                    & (trades["home"] == home)
+                    & (trades["away"] == away)
                 ]
                 if len(done) > 0:
                     continue
@@ -364,6 +389,7 @@ class PaperTrader:
 
             # Add advanced features
             from liga_mx.features import add_advanced_features
+
             Xf = pd.DataFrame([feats])
             Xf = add_advanced_features(Xf)
 
@@ -378,7 +404,11 @@ class PaperTrader:
                 p_model = float(model.predict_proba(Xf)[0])
                 dec, line = self._get_odds_for_fixture(ou_api, fx, home, away, d_local, market)
                 if dec is None or not line or float(line) != 2.5:
-                    rows.append(self._make_row(d_local, home, away, p_model, None, None, 0.0, "NO_BET", market))
+                    rows.append(
+                        self._make_row(
+                            d_local, home, away, p_model, None, None, 0.0, "NO_BET", market
+                        )
+                    )
                     continue
 
                 p_mkt = 1.0 / dec
@@ -390,22 +420,36 @@ class PaperTrader:
                 p = model.predict_proba(Xf)[0]  # [p_H, p_D, p_A]
                 odds_tuple, _ = self._get_odds_for_fixture(ou_api, fx, home, away, d_local, market)
                 if odds_tuple is None:
-                    rows.append(self._make_row(
-                        d_local, home, away, None, None, None, None,
-                        None, None, None, 0.0, "NO_BET", market, None
-                    ))
+                    rows.append(
+                        self._make_row(
+                            d_local,
+                            home,
+                            away,
+                            None,
+                            None,
+                            None,
+                            None,
+                            None,
+                            None,
+                            None,
+                            0.0,
+                            "NO_BET",
+                            market,
+                            None,
+                        )
+                    )
                     continue
 
                 h_odd, d_odd, a_odd = odds_tuple
-                ih, idd, ia = 1/h_odd, 1/d_odd, 1/a_odd
+                ih, idd, ia = 1 / h_odd, 1 / d_odd, 1 / a_odd
                 s = ih + idd + ia
-                p_mkt_H, p_mkt_D, p_mkt_A = ih/s, idd/s, ia/s
+                p_mkt_H, p_mkt_D, p_mkt_A = ih / s, idd / s, ia / s
 
                 edges = {"H": p[0] - p_mkt_H, "D": p[1] - p_mkt_D, "A": p[2] - p_mkt_A}
                 best_outcome = max(edges, key=edges.get)
                 best_edge = edges[best_outcome]
                 best_odds = {"H": h_odd, "D": d_odd, "A": a_odd}[best_outcome]
-                p_model_best = p[{"H":0, "D":1, "A":2}[best_outcome]]
+                p_model_best = p[{"H": 0, "D": 1, "A": 2}[best_outcome]]
 
                 edge = best_edge
                 dec = best_odds
@@ -421,10 +465,16 @@ class PaperTrader:
                 stake = self.kelly.calculate(p_model, dec, self._current_bankroll())
                 if stake > 0:
                     # Check max open bets
-                    open_bets = len(trades[
-                        (trades.get("status", "") == "OPEN") &
-                        (trades.get("market", "") == market)
-                    ]) if len(trades) > 0 else 0
+                    open_bets = (
+                        len(
+                            trades[
+                                (trades.get("status", "") == "OPEN")
+                                & (trades.get("market", "") == market)
+                            ]
+                        )
+                        if len(trades) > 0
+                        else 0
+                    )
 
                     if open_bets >= self.max_open_bets:
                         status = "SKIP_MAX"
@@ -436,20 +486,24 @@ class PaperTrader:
             else:
                 stake, status = 0.0, "SKIP"
 
-            rows.append(self._make_row(
-                d_local, home, away,
-                p_model=round(p_model, 4) if market == "over25" else None,
-                p_H=round(p[0], 4) if market == "1x2" else None,
-                p_D=round(p[1], 4) if market == "1x2" else None,
-                p_A=round(p[2], 4) if market == "1x2" else None,
-                dec_odds=round(dec, 3) if market == "over25" else None,
-                odds_dict=odds_dict,
-                edge=round(edge, 4),
-                stake=round(stake, 2),
-                status=status,
-                market=market,
-                bet_key=bet_key,
-            ))
+            rows.append(
+                self._make_row(
+                    d_local,
+                    home,
+                    away,
+                    p_model=round(p_model, 4) if market == "over25" else None,
+                    p_H=round(p[0], 4) if market == "1x2" else None,
+                    p_D=round(p[1], 4) if market == "1x2" else None,
+                    p_A=round(p[2], 4) if market == "1x2" else None,
+                    dec_odds=round(dec, 3) if market == "over25" else None,
+                    odds_dict=odds_dict,
+                    edge=round(edge, 4),
+                    stake=round(stake, 2),
+                    status=status,
+                    market=market,
+                    bet_key=bet_key,
+                )
+            )
 
         new = pd.DataFrame(rows)
         all_trades = pd.concat([trades, new], ignore_index=True) if len(new) else trades
@@ -478,6 +532,7 @@ class PaperTrader:
 
         # Update master with latest results
         from liga_mx.data.sources import download_football_data
+
         try:
             download_football_data()
         except Exception as e:
@@ -490,10 +545,32 @@ class PaperTrader:
         keymap = {}
         for r in master.itertuples():
             for off in (-1, 0, 1):
-                keymap[(r.key_date + pd.Timedelta(days=off), r.home, r.away)] = (r.hs, r.as_, r.res_1x2)
+                keymap[(r.key_date + pd.Timedelta(days=off), r.home, r.away)] = (
+                    r.hs,
+                    r.as_,
+                    r.res_1x2,
+                )
 
         trades = pd.read_csv(trades_file)
         trades["date"] = pd.to_datetime(trades["date"], format="mixed").dt.normalize()
+        # Ensure correct dtypes for settlement columns
+        for col in ("result", "status", "bet_key", "market"):
+            if col in trades.columns:
+                trades[col] = trades[col].astype("object")
+        for col in (
+            "pnl",
+            "close_odds",
+            "clv_pct",
+            "edge",
+            "stake",
+            "dec_odds",
+            "p_model",
+            "p_H",
+            "p_D",
+            "p_A",
+        ):
+            if col in trades.columns:
+                trades[col] = pd.to_numeric(trades[col], errors="coerce")
 
         # Load odds history for CLV
         hist_path = get_path("odds_history")
@@ -504,6 +581,7 @@ class PaperTrader:
                 hist["fetched_at"] = pd.to_datetime(hist["fetched_at"], format="mixed", utc=True)
                 hist["commence"] = pd.to_datetime(hist["commence"], utc=True)
                 from liga_mx.data.team_names import canon_series
+
                 hist["norm_home"] = canon_series(hist["home"].astype(str).str.strip().str.lower())
                 hist["norm_away"] = canon_series(hist["away"].astype(str).str.strip().str.lower())
             except Exception as e:
@@ -556,7 +634,7 @@ class PaperTrader:
 
             elif market == "1x2":
                 bet_outcome = t["bet_key"].split("_")[1]
-                win = (res == bet_outcome)
+                win = res == bet_outcome
                 odds_dict = json.loads(t["odds_dict"]) if pd.notna(t.get("odds_dict")) else {}
                 bet_odds = odds_dict.get(bet_outcome, 0)
                 pnl = t["stake"] * (bet_odds - 1) if win else -t["stake"]
@@ -579,18 +657,24 @@ class PaperTrader:
         trades.to_csv(trades_file, index=False, encoding="utf-8-sig")
 
         s = trades[trades["status"] == "SETTLED"]
-        log.info(f"Settled: {settled} | Bankroll: {br:.2f} (base {self.initial_bankroll}, PnL {br - self.initial_bankroll:+.2f})")
+        log.info(
+            f"Settled: {settled} | Bankroll: {br:.2f} (base {self.initial_bankroll}, PnL {br - self.initial_bankroll:+.2f})"
+        )
 
         if len(s):
             wins = int((s["result"] == "WIN").sum())
             losses = int((s["result"] == "LOSE").sum())
-            log.info(f"  Record: {wins}-{losses} | Yield: {s['pnl'].sum() / s['stake'].sum() * 100:.1f}% over {len(s)} bets")
+            log.info(
+                f"  Record: {wins}-{losses} | Yield: {s['pnl'].sum() / s['stake'].sum() * 100:.1f}% over {len(s)} bets"
+            )
 
         if "clv_pct" in trades.columns:
             sc = trades[trades["clv_pct"].notna()]
             if len(sc):
                 beat = (sc["clv_pct"] > 0).sum()
-                log.info(f"  CLV: {len(sc)} trades | avg {sc['clv_pct'].mean():+.2f}% | median {sc['clv_pct'].median():+.2f}% | {beat}/{len(sc)} beat closing ({beat/len(sc)*100:.0f}%)")
+                log.info(
+                    f"  CLV: {len(sc)} trades | avg {sc['clv_pct'].mean():+.2f}% | median {sc['clv_pct'].median():+.2f}% | {beat}/{len(sc)} beat closing ({beat / len(sc) * 100:.0f}%)"
+                )
 
         return trades
 

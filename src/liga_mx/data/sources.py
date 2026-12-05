@@ -25,7 +25,9 @@ log = structlog.get_logger(__name__)
 def download_football_data(output_path: Path | None = None) -> pd.DataFrame:
     """Download current season data from football-data.co.uk."""
     cfg = get_config()
-    url = cfg.data_sources.football_data.base_url + cfg.data_sources.football_data.current_season_path
+    url = (
+        cfg.data_sources.football_data.base_url + cfg.data_sources.football_data.current_season_path
+    )
     ua = cfg.data_sources.football_data.user_agent
 
     if output_path is None:
@@ -34,26 +36,46 @@ def download_football_data(output_path: Path | None = None) -> pd.DataFrame:
     _log(f"Downloading football-data from {url}")
     subprocess.run(
         [
-            "curl", "-sL", "-o", str(output_path),
-            "-H", f"User-Agent: {ua}",
+            "curl",
+            "-sL",
+            "-o",
+            str(output_path),
+            "-H",
+            f"User-Agent: {ua}",
             url,
         ],
         check=True,
     )
 
-    df = pd.read_csv(output_path, encoding=cfg.data_sources.football_data.encoding, low_memory=False)
+    df = pd.read_csv(
+        output_path, encoding=cfg.data_sources.football_data.encoding, low_memory=False
+    )
     df = df.rename(columns={"ï»¿Country": "Country"})
     df["date"] = pd.to_datetime(df["Date"], dayfirst=True, errors="coerce")
     df["home"] = canon_series(df["Home"])
     df["away"] = canon_series(df["Away"])
-    df = df.rename(columns={
-        "HG": "hs", "AG": "as_", "Res": "res_1x2",
-        "PSCH": "odd_h_psc", "PSCD": "odd_d_psc", "PSCA": "odd_a_psc",
-        "MaxCH": "odd_h_max", "MaxCD": "odd_d_max", "MaxCA": "odd_a_max",
-        "AvgCH": "odd_h_avg", "AvgCD": "odd_d_avg", "AvgCA": "odd_a_avg",
-        "BFECH": "odd_h_bfe", "BFECD": "odd_d_bfe", "BFECA": "odd_a_bfe",
-        "B365CH": "odd_h_b365", "B365CD": "odd_d_b365", "B365CA": "odd_a_b365",
-    })
+    df = df.rename(
+        columns={
+            "HG": "hs",
+            "AG": "as_",
+            "Res": "res_1x2",
+            "PSCH": "odd_h_psc",
+            "PSCD": "odd_d_psc",
+            "PSCA": "odd_a_psc",
+            "MaxCH": "odd_h_max",
+            "MaxCD": "odd_d_max",
+            "MaxCA": "odd_a_max",
+            "AvgCH": "odd_h_avg",
+            "AvgCD": "odd_d_avg",
+            "AvgCA": "odd_a_avg",
+            "BFECH": "odd_h_bfe",
+            "BFECD": "odd_d_bfe",
+            "BFECA": "odd_a_bfe",
+            "B365CH": "odd_h_b365",
+            "B365CD": "odd_d_b365",
+            "B365CA": "odd_a_b365",
+        }
+    )
     odd_cols = [c for c in df.columns if c.startswith("odd_")]
     df = df[["date", "Season", "home", "away", "hs", "as_", "res_1x2"] + odd_cols]
     _log(f"Downloaded: {len(df)} rows, {df['date'].min().date()} -> {df['date'].max().date()}")
@@ -63,7 +85,9 @@ def download_football_data(output_path: Path | None = None) -> pd.DataFrame:
 # ------------------------------------------------------------------
 # ESPN Fixtures
 # ------------------------------------------------------------------
-def fetch_espn_fixtures(lookahead_days: int | None = None, output_path: Path | None = None) -> list[dict]:
+def fetch_espn_fixtures(
+    lookahead_days: int | None = None, output_path: Path | None = None
+) -> list[dict]:
     """Fetch upcoming fixtures from ESPN public API."""
     cfg = get_config()
     if lookahead_days is None:
@@ -106,21 +130,25 @@ def fetch_espn_fixtures(lookahead_days: int | None = None, output_path: Path | N
             over = tot.get("over") or {}
             under = tot.get("under") or {}
             over_ml = (over.get("close") or {}).get("odds") or (over.get("open") or {}).get("odds")
-            under_ml = (under.get("close") or {}).get("odds") or (under.get("open") or {}).get("odds")
+            under_ml = (under.get("close") or {}).get("odds") or (under.get("open") or {}).get(
+                "odds"
+            )
             draw_ml = (o.get("drawOdds") or {}).get("moneyLine")
 
-            out.append({
-                "id": ev["id"],
-                "date": ev["date"],
-                "home": teams.get("home"),
-                "away": teams.get("away"),
-                "state": c["status"]["type"]["state"],
-                "line": o.get("overUnder"),
-                "over_ml": over_ml,
-                "under_ml": under_ml,
-                "draw_ml": draw_ml,
-                "provider": prov,
-            })
+            out.append(
+                {
+                    "id": ev["id"],
+                    "date": ev["date"],
+                    "home": teams.get("home"),
+                    "away": teams.get("away"),
+                    "state": c["status"]["type"]["state"],
+                    "line": o.get("overUnder"),
+                    "over_ml": over_ml,
+                    "under_ml": under_ml,
+                    "draw_ml": draw_ml,
+                    "provider": prov,
+                }
+            )
 
     # Deduplicate by event id
     seen = set()
@@ -147,7 +175,9 @@ def _median(prices: list[float]) -> float:
     return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
 
 
-def fetch_odds_api(output_path: Path | None = None, history_path: Path | None = None) -> pd.DataFrame:
+def fetch_odds_api(
+    output_path: Path | None = None, history_path: Path | None = None
+) -> pd.DataFrame:
     """Fetch odds from the-odds-api.com for Liga MX."""
     cfg = get_config()
     api_key = get_env("ODDS_API_KEY")
@@ -219,19 +249,23 @@ def fetch_odds_api(output_path: Path | None = None, history_path: Path | None = 
                         elif o["name"].lower() == "draw":
                             h2h_d.append(o["price"])
 
-        rows.append({
-            "commence": ev["commence_time"],
-            "home": h,
-            "away": a,
-            "n_books_ou": len(ou_o),
-            "ou_line": line,
-            "over25_med": round(_median(ou_o), 3) if ou_o else "",
-            "under25_med": round(_median(ou_u), 3) if ou_u else "",
-            "ou_margin": round(1 / _median(ou_o) + 1 / _median(ou_u) - 1, 4) if ou_o and ou_u else "",
-            "h2h_h_med": round(_median(h2h_h), 3) if h2h_h else "",
-            "h2h_d_med": round(_median(h2h_d), 3) if h2h_d else "",
-            "h2h_a_med": round(_median(h2h_a), 3) if h2h_a else "",
-        })
+        rows.append(
+            {
+                "commence": ev["commence_time"],
+                "home": h,
+                "away": a,
+                "n_books_ou": len(ou_o),
+                "ou_line": line,
+                "over25_med": round(_median(ou_o), 3) if ou_o else "",
+                "under25_med": round(_median(ou_u), 3) if ou_u else "",
+                "ou_margin": round(1 / _median(ou_o) + 1 / _median(ou_u) - 1, 4)
+                if ou_o and ou_u
+                else "",
+                "h2h_h_med": round(_median(h2h_h), 3) if h2h_h else "",
+                "h2h_d_med": round(_median(h2h_d), 3) if h2h_d else "",
+                "h2h_a_med": round(_median(h2h_a), 3) if h2h_a else "",
+            }
+        )
 
     # 3) Save CSV for jornada
     out_csv = output_path
@@ -242,8 +276,16 @@ def fetch_odds_api(output_path: Path | None = None, history_path: Path | None = 
 
     # 4) Append to history for CLV
     hist_fields = [
-        "fetched_at", "commence", "home", "away", "ou_line",
-        "over25_med", "under25_med", "h2h_h_med", "h2h_d_med", "h2h_a_med"
+        "fetched_at",
+        "commence",
+        "home",
+        "away",
+        "ou_line",
+        "over25_med",
+        "under25_med",
+        "h2h_h_med",
+        "h2h_d_med",
+        "h2h_a_med",
     ]
     new_file = not history_path.exists()
     with open(history_path, "a", newline="", encoding="utf-8") as f:
@@ -252,7 +294,9 @@ def fetch_odds_api(output_path: Path | None = None, history_path: Path | None = 
             w.writeheader()
         for r in rows:
             if r.get("ou_line") and r.get("over25_med"):
-                w.writerow({k: r.get(k, "") for k in hist_fields} | {"fetched_at": snapshot["fetched_at"]})
+                w.writerow(
+                    {k: r.get(k, "") for k in hist_fields} | {"fetched_at": snapshot["fetched_at"]}
+                )
 
     _log(f"Saved {len(rows)} odds to {out_csv}")
     return pd.DataFrame(rows)
@@ -268,6 +312,7 @@ def _log(msg: str) -> None:
 def get_path(name: str) -> Path:
     """Get resolved path from config."""
     from liga_mx.config import get_config
+
     return get_config().paths.resolve(name)
 
 

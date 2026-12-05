@@ -12,10 +12,10 @@ Setup:
    TWILIO_WHATSAPP_FROM=whatsapp:+14155238886  # sandbox number
    TWILIO_WHATSAPP_TO=whatsapp:+52xxxxxxxxxx   # tu número verificado
 """
+
 from __future__ import annotations
 
 import os
-from typing import Optional
 
 from liga_mx.config import load_config
 
@@ -33,9 +33,12 @@ class TwilioWhatsAppNotifier:
 
         if not self.enabled:
             missing = []
-            if not self.account_sid: missing.append("TWILIO_ACCOUNT_SID")
-            if not self.auth_token: missing.append("TWILIO_AUTH_TOKEN")
-            if not self.to_number: missing.append("TWILIO_WHATSAPP_TO")
+            if not self.account_sid:
+                missing.append("TWILIO_ACCOUNT_SID")
+            if not self.auth_token:
+                missing.append("TWILIO_AUTH_TOKEN")
+            if not self.to_number:
+                missing.append("TWILIO_WHATSAPP_TO")
             print(f"[Twilio WhatsApp] WARNING: faltan {', '.join(missing)} en .env")
 
     def send(self, text: str) -> bool:
@@ -45,13 +48,10 @@ class TwilioWhatsAppNotifier:
 
         try:
             from twilio.rest import Client
+
             client = Client(self.account_sid, self.auth_token)
 
-            message = client.messages.create(
-                body=text,
-                from_=self.from_number,
-                to=self.to_number
-            )
+            message = client.messages.create(body=text, from_=self.from_number, to=self.to_number)
             print(f"[Twilio WhatsApp] Enviado SID: {message.sid}")
             return True
         except Exception as e:
@@ -67,7 +67,7 @@ class TwilioWhatsAppNotifier:
 
 
 # Instancia global
-_notifier: Optional[TwilioWhatsAppNotifier] = None
+_notifier: TwilioWhatsAppNotifier | None = None
 
 
 def get_twilio_notifier() -> TwilioWhatsAppNotifier:

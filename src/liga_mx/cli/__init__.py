@@ -1,13 +1,13 @@
 """Liga MX Pipeline - CLI module."""
 
 from .commands import (
-    update,
-    predict,
-    train,
-    trade,
-    decay,
     backtest,
+    decay,
     fetch,
+    predict,
+    trade,
+    train,
+    update,
 )
 
 __all__ = [

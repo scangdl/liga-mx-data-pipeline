@@ -1,7 +1,7 @@
 """Liga MX Pipeline - Trading module."""
 
-from .paper_trader import PaperTrader, KellyStakeCalculator
 from .odds import OddsFetcher
+from .paper_trader import KellyStakeCalculator, PaperTrader
 
 __all__ = [
     "PaperTrader",

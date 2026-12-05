@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import json
-import subprocess
-import sys
 from pathlib import Path
 
 import typer
@@ -14,9 +11,9 @@ from liga_mx.config import get_config, load_config
 from liga_mx.data.master import build_master
 from liga_mx.data.sources import download_football_data, fetch_espn_fixtures, fetch_odds_api
 from liga_mx.features import build_features_master, build_state_for_inference
-from liga_mx.models import BTTSModel, Over25Model, OneXTwoModel
-from liga_mx.trading import PaperTrader
+from liga_mx.models import BTTSModel, OneXTwoModel, Over25Model
 from liga_mx.monitoring import DecayDetector, MonthlyBacktest
+from liga_mx.trading import PaperTrader
 
 app = typer.Typer(help="Liga MX Pipeline — Data, Models, Trading, Monitoring")
 console = Console()
@@ -91,6 +88,7 @@ def predict(
 
     # Load fixtures
     from liga_mx.data.sources import fetch_espn_fixtures
+
     fixtures = fetch_espn_fixtures()
 
     # TODO: Implement prediction logic per market
@@ -100,7 +98,9 @@ def predict(
 @app.command()
 def train(
     config: Path = typer.Option(None, "--config", "-c", help="Custom config.yaml path"),
-    model: str = typer.Option("btts", "--model", "-m", help="Model to train: btts, over25, 1x2, all"),
+    model: str = typer.Option(
+        "btts", "--model", "-m", help="Model to train: btts, over25, 1x2, all"
+    ),
     features_path: Path = typer.Option(None, "--features", "-f", help="Features parquet path"),
 ):
     """Train models."""
@@ -197,7 +197,9 @@ def backtest(
         console.print(f"\n[bold]Period:[/bold] {m['period_start']} to {m['period_end']}")
         console.print(f"[bold]Matches:[/bold] {m['n_matches']}")
         console.print(f"[bold]BTTS Rate:[/bold] {m['btts_rate']:.1%}")
-        console.print(f"[bold]Brier:[/bold] {m['brier']:.4f} (base: {m['base_brier']:.4f}, improvement: {m['improvement_pct']:+.1f}%)")
+        console.print(
+            f"[bold]Brier:[/bold] {m['brier']:.4f} (base: {m['base_brier']:.4f}, improvement: {m['improvement_pct']:+.1f}%)"
+        )
         console.print(f"[bold]AUC:[/bold] {m['auc']:.4f}")
         console.print(f"[bold]Acc@0.5:[/bold] {m['acc_05']:.1%}")
 
@@ -241,7 +243,14 @@ def init(
     cfg = get_config()
 
     # Create directories
-    for key in ["data_dir", "models_dir", "predictions_dir", "scripts_dir", "cache_dir", "logs_dir"]:
+    for key in [
+        "data_dir",
+        "models_dir",
+        "predictions_dir",
+        "scripts_dir",
+        "cache_dir",
+        "logs_dir",
+    ]:
         path = getattr(cfg.paths, key)
         path.mkdir(parents=True, exist_ok=True)
         console.print(f"  Created: {path}")

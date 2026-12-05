@@ -1,0 +1,86 @@
+{
+  "model": "btts_model_v3.pkl",
+  "model_version": "v3",
+  "features_count": 35,
+  "jornadas_tested": 5,
+  "total_matches": 45,
+  "aggregate_metrics": {
+    "brier": 0.25718425140776013,
+    "logloss": 0.7076049887451161,
+    "auc": 0.43444444444444447,
+    "accuracy": 0.4444444444444444
+  },
+  "aggregate_hash": "9779f543ac8e22f9",
+  "individual": [
+    {
+      "jornada": "J10 Clausura 2026",
+      "cut": "2026-04-03",
+      "n": 9,
+      "btts_real_rate": 0.6666666666666666,
+      "brier": 0.23451691502816407,
+      "logloss": 0.6617297817569876,
+      "auc": 0.6111111111111112,
+      "acc": 0.5555555555555556,
+      "correct": 5,
+      "hash": "d985d45d9c0f2b9d",
+      "sealed_path": "/home/scan/liga-mx-data-pipeline/predictions/blind_test_rolling/predicciones_J10_Clausura_2026.csv",
+      "res_path": "/home/scan/liga-mx-data-pipeline/predictions/blind_test_rolling/resultados_J10_Clausura_2026.csv"
+    },
+    {
+      "jornada": "J15 Apertura 2025",
+      "cut": "2025-10-17",
+      "n": 9,
+      "btts_real_rate": 0.5555555555555556,
+      "brier": 0.2525313542677381,
+      "logloss": 0.6978842624264472,
+      "auc": 0.45,
+      "acc": 0.4444444444444444,
+      "correct": 4,
+      "hash": "6a875439f1d096c3",
+      "sealed_path": "/home/scan/liga-mx-data-pipeline/predictions/blind_test_rolling/predicciones_J15_Apertura_2025.csv",
+      "res_path": "/home/scan/liga-mx-data-pipeline/predictions/blind_test_rolling/resultados_J15_Apertura_2025.csv"
+    },
+    {
+      "jornada": "J17 Clausura 2025",
+      "cut": "2025-04-11",
+      "n": 9,
+      "btts_real_rate": 0.6666666666666666,
+      "brier": 0.23322264644152696,
+      "logloss": 0.6589443150279665,
+      "auc": 0.6666666666666666,
+      "acc": 0.5555555555555556,
+      "correct": 5,
+      "hash": "3332ae6de5f18c20",
+      "sealed_path": "/home/scan/liga-mx-data-pipeline/predictions/blind_test_rolling/predicciones_J17_Clausura_2025.csv",
+      "res_path": "/home/scan/liga-mx-data-pipeline/predictions/blind_test_rolling/resultados_J17_Clausura_2025.csv"
+    },
+    {
+      "jornada": "J10 Apertura 2024",
+      "cut": "2024-09-27",
+      "n": 9,
+      "btts_real_rate": 0.6666666666666666,
+      "brier": 0.2674653503928456,
+      "logloss": 0.728190404191599,
+      "auc": 0.2777777777777778,
+      "acc": 0.3333333333333333,
+      "correct": 3,
+      "hash": "02df024929382af2",
+      "sealed_path": "/home/scan/liga-mx-data-pipeline/predictions/blind_test_rolling/predicciones_J10_Apertura_2024.csv",
+      "res_path": "/home/scan/liga-mx-data-pipeline/predictions/blind_test_rolling/resultados_J10_Apertura_2024.csv"
+    },
+    {
+      "jornada": "J17 Apertura 2023",
+      "cut": "2023-10-27",
+      "n": 9,
+      "btts_real_rate": 0.3333333333333333,
+      "brier": 0.2981849909085258,
+      "logloss": 0.7912761803225806,
+      "auc": 0.16666666666666666,
+      "acc": 0.3333333333333333,
+      "correct": 3,
+      "hash": "4986423ef4c6820b",
+      "sealed_path": "/home/scan/liga-mx-data-pipeline/predictions/blind_test_rolling/predicciones_J17_Apertura_2023.csv",
+      "res_path": "/home/scan/liga-mx-data-pipeline/predictions/blind_test_rolling/resultados_J17_Apertura_2023.csv"
+    }
+  ]
+}

@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import yaml
-from pydantic import BaseModel, Field
 from dotenv import load_dotenv
+from pydantic import BaseModel
 
 
 # ------------------------------------------------------------------
@@ -60,20 +60,38 @@ class PathsConfig(BaseModel):
         """Resolve a file path relative to the appropriate directory."""
         attr = getattr(self, name)
         if name in (
-            "kaggle_raw", "football_data_odds", "espn_schedules", "espn_fixtures",
-            "odds_api_snapshot", "odds_api_jornada", "odds_history",
-            "master_parquet", "master_csv", "features_parquet",
+            "kaggle_raw",
+            "football_data_odds",
+            "espn_schedules",
+            "espn_fixtures",
+            "odds_api_snapshot",
+            "odds_api_jornada",
+            "odds_history",
+            "master_parquet",
+            "master_csv",
+            "features_parquet",
         ):
             return self.data_dir / attr
         if name in ("btts_model", "btts_model_v3", "over25_model", "model_1x2"):
             return self.models_dir / attr
         if name in (
-            "btts_jornada", "paper_trades_over25", "paper_trades_1x2",
-            "paper_state_over25", "paper_state_1x2",
-            "monthly_backtest_history", "decay_snapshots",
+            "btts_jornada",
+            "paper_trades_over25",
+            "paper_trades_1x2",
+            "paper_state_over25",
+            "paper_state_1x2",
+            "monthly_backtest_history",
+            "decay_snapshots",
         ):
             return self.predictions_dir / attr
-        if name in ("data_dir", "models_dir", "predictions_dir", "scripts_dir", "cache_dir", "logs_dir"):
+        if name in (
+            "data_dir",
+            "models_dir",
+            "predictions_dir",
+            "scripts_dir",
+            "cache_dir",
+            "logs_dir",
+        ):
             return attr  # Already resolved to full Path in load_config
         raise ValueError(f"Unknown path key: {name}")
 
@@ -178,10 +196,10 @@ class AppConfig(BaseModel):
 # ------------------------------------------------------------------
 # Config singleton
 # ------------------------------------------------------------------
-_config: Optional[AppConfig] = None
+_config: AppConfig | None = None
 
 
-def load_config(config_path: Optional[str | Path] = None) -> AppConfig:
+def load_config(config_path: str | Path | None = None) -> AppConfig:
     """Load configuration from config.yaml and .env."""
     global _config
 
@@ -199,7 +217,7 @@ def load_config(config_path: Optional[str | Path] = None) -> AppConfig:
             if candidate.exists():
                 config_path = candidate
                 break
-        
+
         # Also check the source directory explicitly
         if config_path is None:
             source_base = Path("/home/scan/liga-mx-data-pipeline")
@@ -208,9 +226,11 @@ def load_config(config_path: Optional[str | Path] = None) -> AppConfig:
                 config_path = candidate
 
     if config_path is None:
-        raise FileNotFoundError("config.yaml not found. Copy config.yaml.example or set path explicitly.")
+        raise FileNotFoundError(
+            "config.yaml not found. Copy config.yaml.example or set path explicitly."
+        )
 
-    with open(config_path, "r", encoding="utf-8") as f:
+    with open(config_path, encoding="utf-8") as f:
         raw = yaml.safe_load(f)
 
     # Resolve paths relative to project_root
@@ -229,7 +249,14 @@ def load_config(config_path: Optional[str | Path] = None) -> AppConfig:
     paths_dict["logs_dir"] = project_root / paths_dict["logs_dir"]
 
     # Ensure directories exist
-    for key in ["data_dir", "models_dir", "predictions_dir", "scripts_dir", "cache_dir", "logs_dir"]:
+    for key in [
+        "data_dir",
+        "models_dir",
+        "predictions_dir",
+        "scripts_dir",
+        "cache_dir",
+        "logs_dir",
+    ]:
         paths_dict[key].mkdir(parents=True, exist_ok=True)
 
     _config = AppConfig(**raw)
@@ -248,6 +275,6 @@ def get_path(name: str) -> Path:
     return get_config().paths.resolve(name)
 
 
-def get_env(key: str, default: Any = None) -> Optional[str]:
+def get_env(key: str, default: Any = None) -> str | None:
     """Get environment variable with optional default."""
     return os.getenv(key, default)

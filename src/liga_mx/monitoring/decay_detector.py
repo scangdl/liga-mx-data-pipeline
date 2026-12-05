@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import json
 import pickle
 from datetime import datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -15,7 +13,6 @@ from sklearn.metrics import brier_score_loss, roc_auc_score
 
 from liga_mx.config import get_config, get_path
 from liga_mx.features import add_advanced_features
-from liga_mx.models import BTTSModel
 from liga_mx.notifications.twilio_whatsapp import get_twilio_notifier
 
 log = structlog.get_logger(__name__)
@@ -42,6 +39,7 @@ class DecayDetector:
         """Send alert via Telegram if configured."""
         try:
             from liga_mx.notifications.telegram import get_notifier
+
             return get_notifier().send(message, parse_mode=parse_mode)
         except Exception as e:
             log.warning(f"Telegram not available: {e}")
@@ -96,8 +94,9 @@ class DecayDetector:
             use_ensemble = False
 
         # Load features
-        from liga_mx.features import StateBuilder
-        df = pd.read_parquet(get_path("features_parquet")).sort_values("date").reset_index(drop=True)
+        df = (
+            pd.read_parquet(get_path("features_parquet")).sort_values("date").reset_index(drop=True)
+        )
         df["date"] = pd.to_datetime(df["date"])
         df = add_advanced_features(df)
 
@@ -112,7 +111,9 @@ class DecayDetector:
             test_mask = (df["date"] >= start_date) & (df["date"] <= end_date) & df["btts"].notna()
 
         test_df = df[test_mask].copy()
-        log.info(f"Rolling period: {start_date.date()} - {end_date.date()} | {len(test_df)} matches")
+        log.info(
+            f"Rolling period: {start_date.date()} - {end_date.date()} | {len(test_df)} matches"
+        )
 
         if len(test_df) < self.cfg.get("min_matches", 20):
             log.warning("Insufficient data for decay evaluation")
@@ -157,7 +158,9 @@ class DecayDetector:
                 avg_true = y[mask].mean()
                 reliability += mask.sum() / len(p) * abs(avg_pred - avg_true)
 
-        log.info(f"Rolling 4w: Brier={brier:.4f}, AUC={auc:.4f}, Acc={acc:.1%}, Reliability={reliability:.4f}")
+        log.info(
+            f"Rolling 4w: Brier={brier:.4f}, AUC={auc:.4f}, Acc={acc:.1%}, Reliability={reliability:.4f}"
+        )
 
         # Load historical baseline
         hist_path = get_path("monthly_backtest_history")
@@ -185,47 +188,56 @@ class DecayDetector:
 
         # 1. Brier degrades > 10% vs mean
         if brier > brier_mean * (1 + self.cfg.get("brier_degradation_threshold", 0.10)):
-            alerts.append({
-                "level": "critical",
-                "msg": f"🚨 BRIER DEGRADA {((brier/brier_mean)-1)*100:.1f}% vs media ({brier:.4f} vs {brier_mean:.4f})"
-            })
+            alerts.append(
+                {
+                    "level": "critical",
+                    "msg": f"🚨 BRIER DEGRADA {((brier / brier_mean) - 1) * 100:.1f}% vs media ({brier:.4f} vs {brier_mean:.4f})",
+                }
+            )
 
         # 2. Brier > mean + 2σ
         if brier > brier_mean + 2 * brier_std:
-            alerts.append({
-                "level": "warning",
-                "msg": f"⚠️ BRIER > 2σ: {brier:.4f} (media {brier_mean:.4f}, std {brier_std:.4f})"
-            })
+            alerts.append(
+                {
+                    "level": "warning",
+                    "msg": f"⚠️ BRIER > 2σ: {brier:.4f} (media {brier_mean:.4f}, std {brier_std:.4f})",
+                }
+            )
 
         # 3. AUC collapses
         if auc < self.cfg.get("auc_critical", 0.52):
-            alerts.append({
-                "level": "critical",
-                "msg": f"🚨 AUC CRÍTICO: {auc:.4f} (casi aleatorio)"
-            })
+            alerts.append(
+                {"level": "critical", "msg": f"🚨 AUC CRÍTICO: {auc:.4f} (casi aleatorio)"}
+            )
 
         # 4. AUC degrades > 5%
         if auc < auc_mean * (1 - self.cfg.get("auc_degradation_threshold", 0.05)):
-            alerts.append({
-                "level": "warning",
-                "msg": f"⚠️ AUC baja {((auc_mean/auc)-1)*100:.1f}% vs media ({auc:.4f} vs {auc_mean:.4f})"
-            })
+            alerts.append(
+                {
+                    "level": "warning",
+                    "msg": f"⚠️ AUC baja {((auc_mean / auc) - 1) * 100:.1f}% vs media ({auc:.4f} vs {auc_mean:.4f})",
+                }
+            )
 
         # 5. Calibration fails
         if reliability > self.cfg.get("reliability_threshold", 0.05):
-            alerts.append({
-                "level": "warning",
-                "msg": f"⚠️ CALIBRACIÓN: reliability={reliability:.4f} (esperado < {self.cfg.get('reliability_threshold', 0.05)})"
-            })
+            alerts.append(
+                {
+                    "level": "warning",
+                    "msg": f"⚠️ CALIBRACIÓN: reliability={reliability:.4f} (esperado < {self.cfg.get('reliability_threshold', 0.05)})",
+                }
+            )
 
         # 6. BTTS rate shift (data drift)
         current_btts = y.mean()
         hist_btts = recent["btts_rate"].mean()
         if abs(current_btts - hist_btts) > self.cfg.get("btts_rate_drift_threshold", 0.10):
-            alerts.append({
-                "level": "info",
-                "msg": f"📊 DATA DRIFT: BTTS rate {current_btts:.1%} vs histórico {hist_btts:.1%}"
-            })
+            alerts.append(
+                {
+                    "level": "info",
+                    "msg": f"📊 DATA DRIFT: BTTS rate {current_btts:.1%} vs histórico {hist_btts:.1%}",
+                }
+            )
 
         # Output alerts
         if alerts:
@@ -236,7 +248,9 @@ class DecayDetector:
             log.info("=" * 60)
 
             # Send alerts to all configured channels
-            msg = f"⚠️ DECAY DETECTOR — {datetime.now().strftime('%Y-%m-%d')}\n\n" + "\n".join(a["msg"] for a in alerts)
+            msg = f"⚠️ DECAY DETECTOR — {datetime.now().strftime('%Y-%m-%d')}\n\n" + "\n".join(
+                a["msg"] for a in alerts
+            )
             msg += f"\n\nRolling: Brier={brier:.4f}, AUC={auc:.4f}, Rel={reliability:.4f}"
             msg += f"\nBaseline: Brier={brier_mean:.4f}±{brier_std:.4f}, AUC={auc_mean:.4f}"
             # Send as plain text to avoid HTML parsing issues with emojis

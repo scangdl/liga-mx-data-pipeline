@@ -4,15 +4,14 @@ from __future__ import annotations
 
 import pickle
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 import pandas as pd
 from xgboost import XGBClassifier
 
 from liga_mx.config import get_config, get_path
-from liga_mx.models.base import ModelBase, ModelBundle
 from liga_mx.features import add_advanced_features
+from liga_mx.models.base import ModelBase, ModelBundle
 
 
 class Over25Model(ModelBase):
@@ -57,7 +56,7 @@ class Over25Model(ModelBase):
         self.model = xgb_model
 
         # Evaluation
-        from sklearn.metrics import roc_auc_score, brier_score_loss, log_loss, accuracy_score
+        from sklearn.metrics import accuracy_score, brier_score_loss, log_loss, roc_auc_score
 
         p = xgb_model.predict_proba(X_test_s)[:, 1]
         results = {
@@ -68,7 +67,9 @@ class Over25Model(ModelBase):
         }
 
         # Feature importance
-        imp = pd.Series(xgb_model.feature_importances_, index=self.feature_set).sort_values(ascending=False)
+        imp = pd.Series(xgb_model.feature_importances_, index=self.feature_set).sort_values(
+            ascending=False
+        )
         _log(f"Top 15 features:\n{imp.head(15).round(4).to_string()}")
 
         # Save metrics
@@ -119,7 +120,7 @@ class Over25Model(ModelBase):
         return path
 
     @classmethod
-    def load(cls, path: Path) -> "Over25Model":
+    def load(cls, path: Path) -> Over25Model:
         """Load model from disk."""
         with open(path, "rb") as f:
             bundle = pickle.load(f)

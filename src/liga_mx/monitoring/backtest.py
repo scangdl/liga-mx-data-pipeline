@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import json
 import pickle
 from datetime import datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -15,7 +13,6 @@ from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
 
 from liga_mx.config import get_config, get_path
 from liga_mx.features import add_advanced_features
-from liga_mx.models import BTTSModel
 
 log = structlog.get_logger(__name__)
 
@@ -61,7 +58,9 @@ class MonthlyBacktest:
             log.info(f"Model: {version}")
 
         # Load features
-        df = pd.read_parquet(get_path("features_parquet")).sort_values("date").reset_index(drop=True)
+        df = (
+            pd.read_parquet(get_path("features_parquet")).sort_values("date").reset_index(drop=True)
+        )
         df["date"] = pd.to_datetime(df["date"])
         df = add_advanced_features(df)
 
@@ -103,9 +102,13 @@ class MonthlyBacktest:
 
         log.info(f"\nMetrics for {start_date.date()} - {end_date.date()}:")
         log.info(f"  BTTS rate: {btts_rate:.1%}")
-        log.info(f"  Model Brier: {brier:.4f} | LogLoss: {ll:.4f} | AUC: {auc:.4f} | Acc@0.5: {acc:.1%}")
+        log.info(
+            f"  Model Brier: {brier:.4f} | LogLoss: {ll:.4f} | AUC: {auc:.4f} | Acc@0.5: {acc:.1%}"
+        )
         log.info(f"  Base rate (hist): {base_rate:.1%} | Base Brier: {base_brier:.4f}")
-        log.info(f"  Improvement vs base: {base_brier - brier:+.4f} Brier ({((base_brier - brier)/base_brier)*100:+.1f}%)")
+        log.info(
+            f"  Improvement vs base: {base_brier - brier:+.4f} Brier ({((base_brier - brier) / base_brier) * 100:+.1f}%)"
+        )
 
         # Compare with history
         hist_path = get_path("monthly_backtest_history")
@@ -119,7 +122,9 @@ class MonthlyBacktest:
             if brier > hist["brier"].mean() * (1 + self.cfg.get("brier_degradation_alert", 0.05)):
                 log.warning("  ⚠️ ALERT: Brier degrades >5% vs historical mean!")
 
-            if brier > hist["brier"].mean() * (1 + self.cfg.get("brier_degradation_critical", 0.10)):
+            if brier > hist["brier"].mean() * (
+                1 + self.cfg.get("brier_degradation_critical", 0.10)
+            ):
                 log.error("  🚨 CRITICAL ALERT: Brier degrades >10% — consider retraining")
 
         # Save record
@@ -149,8 +154,12 @@ class MonthlyBacktest:
         # Detail file for audit
         detail = test_df[["date", "home", "away", "btts"]].copy()
         detail["p_model"] = np.round(p, 4)
-        detail["correct_05"] = ((detail["p_model"] >= 0.5).astype(int) == detail["btts"]).astype(int)
-        detail_file = get_path("predictions_dir") / f"monthly_backtest_{datetime.now().strftime('%Y-%m')}.csv"
+        detail["correct_05"] = ((detail["p_model"] >= 0.5).astype(int) == detail["btts"]).astype(
+            int
+        )
+        detail_file = (
+            get_path("predictions_dir") / f"monthly_backtest_{datetime.now().strftime('%Y-%m')}.csv"
+        )
         detail.to_csv(detail_file, index=False, encoding="utf-8-sig")
         log.info(f"Detail saved: {detail_file}")
 

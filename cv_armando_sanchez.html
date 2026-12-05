@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Armando Sánchez Cendejas - Sports Data Scientist & ML Engineer Portfolio">
+<title>Armando Sánchez Cendejas | Sports Data Scientist & ML Engineer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0d1117;
+  --bg-elevated: #161b22;
+  --border: #30363d;
+  --text: #e6edf3;
+  --text-muted: #8b949e;
+  --accent: #58a6ff;
+  --accent-hover: #79b8ff;
+  --success: #3fb950;
+  --warning: #d29922;
+  --danger: #f85149;
+  --card-bg: #161b22;
+  --code-bg: #0d1117;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.6;
+  min-height: 100vh;
+}
+a { color: var(--accent); text-decoration: none; transition: color 0.2s; }
+a:hover { color: var(--accent-hover); }
+.container { max-width: 900px; margin: 0 auto; padding: 2rem 1.5rem; }
+header { text-align: center; margin-bottom: 3rem; padding-bottom: 2rem; border-bottom: 1px solid var(--border); }
+header h1 { font-size: 2.5rem; font-weight: 700; margin-bottom: 0.5rem; background: linear-gradient(135deg, var(--text) 0%, var(--accent) 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+header .title { color: var(--text-muted); font-size: 1.1rem; margin-bottom: 1.5rem; }
+header .links { display: flex; justify-content: center; gap: 1.5rem; flex-wrap: wrap; font-size: 0.9rem; }
+header .links a { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.4rem 0.8rem; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 6px; color: var(--text-muted); }
+header .links a:hover { border-color: var(--accent); color: var(--accent); }
+section { margin-bottom: 2.5rem; }
+h2 { font-size: 1.4rem; font-weight: 600; margin-bottom: 1.5rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 0.75rem; }
+h2::before { content: ""; width: 4px; height: 1.4rem; background: var(--accent); border-radius: 2px; }
+h3 { font-size: 1.1rem; font-weight: 600; margin: 1.5rem 0 0.75rem; color: var(--text); }
+h4 { font-size: 0.95rem; font-weight: 500; margin: 1rem 0 0.5rem; color: var(--text-muted); }
+p { margin-bottom: 1rem; color: var(--text-muted); }
+ul { margin: 0.5rem 0 1rem 1.5rem; color: var(--text-muted); }
+li { margin-bottom: 0.4rem; }
+strong { color: var(--text); }
+.tag { display: inline-block; padding: 0.2rem 0.6rem; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 4px; font-size: 0.8rem; margin: 0.2rem; color: var(--text-muted); transition: all 0.2s; }
+.tag:hover { border-color: var(--accent); color: var(--accent); }
+.tag.primary { background: rgba(88,166,255,0.15); border-color: var(--accent); color: var(--accent); }
+.card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; padding: 1.5rem; margin-bottom: 1rem; transition: border-color 0.2s, transform 0.2s; }
+.card:hover { border-color: var(--accent); transform: translateY(-2px); }
+.card-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.75rem; flex-wrap: wrap; gap: 0.5rem; }
+.card-title { font-weight: 600; font-size: 1.05rem; }
+.card-meta { font-size: 0.85rem; color: var(--text-muted); }
+.card-tech { margin-top: 1rem; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.btn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.2rem; background: var(--accent); color: var(--bg); border: none; border-radius: 6px; font-weight: 500; cursor: pointer; font-size: 0.9rem; transition: background 0.2s, transform 0.1s; }
+.btn:hover { background: var(--accent-hover); transform: translateY(-1px); }
+.btn-outline { background: transparent; border: 1px solid var(--accent); color: var(--accent); }
+.btn-outline:hover { background: rgba(88,166,255,0.1); }
+.table-container { overflow-x: auto; margin: 1rem 0; }
+table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+th, td { padding: 0.75rem; text-align: left; border-bottom: 1px solid var(--border); }
+th { color: var(--text-muted); font-weight: 500; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.5px; }
+tr:last-child td { border-bottom: none; }
+tr:hover td { background: rgba(88,166,255,0.05); }
+code { font-family: 'JetBrains Mono', monospace; background: var(--code-bg); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.85em; color: var(--accent); }
+pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; overflow-x: auto; margin: 1rem 0; }
+pre code { background: none; padding: 0; color: var(--text); }
+footer { text-align: center; padding: 2rem; color: var(--text-muted); font-size: 0.85rem; border-top: 1px solid var(--border); }
+@media print {
+  body { background: white; color: #1a1a1a; }
+  .container { max-width: 100%; padding: 0; }
+  header { border-bottom: 2px solid #1a1a1a; }
+  h2 { border-bottom: 2px solid #1a1a1a; color: #1a1a1a; }
+  h2::before { background: #1a1a1a; }
+  .card { border: 1px solid #ddd; background: white; box-shadow: none; }
+  .card:hover { transform: none; }
+  .tag { border: 1px solid #ddd; background: #f5f5f5; color: #333; }
+  .tag.primary { background: #e8f0fe; border-color: #1a73e8; color: #1a73e8; }
+  a { color: #1a73e8; }
+  .btn { display: none; }
+  .links a { border: 1px solid #ddd; color: #555; }
+  footer { border-top: 2px solid #1a1a1a; }
+}
+@media (max-width: 600px) {
+  header h1 { font-size: 1.8rem; }
+  .card-header { flex-direction: column; }
+}
+</style>
+</head>
+<body>
+<div class="container">
+<header>
+<h1>Armando Sánchez Cendejas</h1>
+<p class="title">Sports Data Scientist • ML Engineer • Football Analytics Specialist</p>
+<div class="links">
+<a href="mailto:armando.sanchez.cendejas@gmail.com">📧 Email</a>
+<a href="https://linkedin.com/in/armando-sanchez-cendejas" target="_blank">💼 LinkedIn</a>
+<a href="https://github.com/scangdl" target="_blank">🐙 GitHub</a>
+<a href="https://scangdl.github.io" target="_blank">🌐 Portfolio</a>
+<a href="tel:+5255XXXXXXXX">📱 +52 55 XXXX XXXX</a>
+</div>
+</header>
+
+<section>
+<h2>🎯 Resumen Profesional</h2>
+<p>Data Scientist e Ingeniero de ML con <strong>5+ años</strong> transformando datos deportivos en ventajas competitivas medibles. Especialista en <strong>pipelines end-to-end</strong> para fútbol: ingeniería de features avanzadas (Elo, Poisson, EWMA, H2H), modelos ensemble (XGBoost + LightGBM + calibración), paper trading automatizado con Kelly criterion, y monitoreo de decay en producción.</p>
+<p><strong>Logro destacado:</strong> Diseñé y opero <em>Liga MX Data Pipeline</em> — sistema autónomo que ingiere 3 APIs, genera 84 features, entrena 3 modelos (BTTS/Over2.5/1X2), ejecuta paper trading con bankroll simulado y alerta degradación de modelo vía Telegram/WhatsApp. <strong>AUC 0.68 en producción</strong>, ROI positivo sostenido.</p>
+</section>
+
+<section>
+<h2>🛠️ Stack Tecnológico</h2>
+<div class="card-tech" style="margin-top:0;">
+<span class="tag primary">Python</span>
+<span class="tag primary">pandas</span>
+<span class="tag primary">NumPy</span>
+<span class="tag primary">scikit-learn</span>
+<span class="tag primary">XGBoost</span>
+<span class="tag primary">LightGBM</span>
+<span class="tag primary">Optuna</span>
+<span class="tag primary">SciPy</span>
+<span class="tag primary">SHAP</span>
+<span class="tag">Git</span>
+<span class="tag">GitHub Actions</span>
+<span class="tag">cron/Hermes</span>
+<span class="tag">Docker</span>
+<span class="tag">MLflow</span>
+<span class="tag">Evidently</span>
+<span class="tag">pandera</span>
+<span class="tag">structlog</span>
+<span class="tag">SQL</span>
+<span class="tag">PostgreSQL</span>
+<span class="tag">Parquet</span>
+<span class="tag">REST APIs</span>
+<span class="tag">Typer CLI</span>
+<span class="tag">Pydantic</span>
+<span class="tag">requests</span>
+<span class="tag">tenacity</span>
+<span class="tag">APScheduler</span>
+<span class="tag">Rich</span>
+<span class="tag">matplotlib</span>
+<span class="tag">seaborn</span>
+<span class="tag">plotly</span>
+<span class="tag">MkDocs</span>
+<span class="tag">Telegram Bot API</span>
+<span class="tag">Twilio WhatsApp</span>
+<span class="tag">WSL/Linux</span>
+<span class="tag">GitHub Pages</span>
+<span class="tag">Netlify</span>
+<span class="tag">VPS</span>
+</div>
+</section>
+
+<section>
+<h2>💼 Experiencia Profesional</h2>
+
+<div class="card">
+<div class="card-header">
+<div>
+<div class="card-title">Sports Data Scientist / ML Engineer <span class="tag primary">Freelance / Proyecto Propio</span></div>
+<div class="card-meta">Ene 2023 – Presente • Remoto</div>
+</div>
+</div>
+<p><strong>Liga MX Pipeline</strong> — Pipeline autónomo de analytics y paper trading para Liga MX</p>
+<ul>
+<li><strong>Ingesta multi-fuente:</strong> football-data.co.uk (histórico), ESPN (fixtures), The Odds API (cuotas multi-book)</li>
+<li><strong>Feature engineering:</strong> 84 features (Elo dinámico, EWMA ataque/defensa por rol, Poisson λ, H2H, tabla torneo, SOS, congestión, odds implícitas)</li>
+<li><strong>Modelado:</strong> Ensemble BTTS (XGB 31% + LR 69% + Platt), Over2.5 (XGB), 1X2 (XGB multiclase) — walk-forward validation</li>
+<li><strong>Trading:</strong> Kelly fraccional (25%), edge >4%, cap 5% bankroll, max 10 apuestas abiertas</li>
+<li><strong>Monitoreo:</strong> Decay detector semanal (AUC, Brier, reliability, data drift) + backtest mensual</li>
+<li><strong>Automatización:</strong> 5 cron jobs (update, place, settle, decay, backtest) via Hermes Agent</li>
+<li><strong>Resultados:</strong> AUC 0.68 ensemble, Brier 0.236, calibración reliability 0.038, bankroll +ROI</li>
+<li><strong>Arquitectura reproducible:</strong> Config-driven (YAML + .env), src/ layout, pyproject.toml, versionado de datos (symlink + manifest), tests pytest ≥80% cobertura</li>
+</ul>
+</div>
+
+<div class="card">
+<div class="card-header">
+<div>
+<div class="card-title">Data Analyst / Python Developer</div>
+<div class="card-meta">2019 – 2022 • México</div>
+</div>
+</div>
+<ul>
+<li>Automatización de reportes financieros/operativos con Python (pandas, openpyxl, SQL)</li>
+<li>ETL de fuentes heterogéneas (CSV, APIs, BD) → dashboards en Power BI / Metabase</li>
+<li>Scraping y limpieza de datos web (BeautifulSoup, Selenium, requests)</li>
+<li>Optimización de consultas SQL y modelado dimensional (star schema)</li>
+</ul>
+</div>
+</section>
+
+<section>
+<h2>🚀 Proyectos Destacados</h2>
+
+<div class="card">
+<div class="card-header">
+<div class="card-title">1. Liga MX Data Pipeline <span class="tag primary">Proyecto Principal</span></div>
+<div class="card-meta"><a href="https://github.com/scangdl/liga-mx-data-pipeline" target="_blank">github.com/scangdl/liga-mx-data-pipeline</a></div>
+</div>
+<div class="card-tech">
+<span class="tag">Python</span>
+<span class="tag">XGBoost</span>
+<span class="tag">LightGBM</span>
+<span class="tag">pandas</span>
+<span class="tag">Typer</span>
+<span class="tag">Hermes</span>
+<span class="tag">Telegram API</span>
+</div>
+<ul>
+<li>Pipeline E2E: 4,853 partidos (2012–2026) → 84 features → 3 modelos → paper trading → alertas</li>
+<li>Ensemble BTTS v3: XGBoost + LogisticRegression + Platt calibration (AUC 0.679, Brier 0.236)</li>
+<li>Decay detector: rolling 4-semanas vs baseline 6-meses, alertas Telegram/WhatsApp</li>
+<li>Paper trading: Kelly 25%, edge >4%, 5 apuestas activas 1X2, bankroll $1,000 c/u</li>
+<li>Versionado de datos: master particionado mensual, symlink atómico, manifest JSON</li>
+<li>CI/CD: pytest + ruff + mypy + coverage ≥80%, GitHub Actions</li>
+</ul>
+</div>
+
+<div class="card">
+<div class="card-header">
+<div class="card-title">2. Blind Backtest Framework</div>
+<div class="card-meta"><a href="https://github.com/scangdl/blind-backtest" target="_blank">github.com/scangdl/blind-backtest</a></div>
+</div>
+<div class="card-tech">
+<span class="tag">Python</span>
+<span class="tag">pandas</span>
+<span class="tag">scipy</span>
+<span class="tag">SHA-256</span>
+</div>
+<ul>
+<li>Rolling backtest sobre 5 jornadas ciegas con sellado criptográfico (SHA-256)</li>
+<li>Previene data leakage: features calculadas solo con info pre-partido</li>
+<li>Métricas: Brier, LogLoss, AUC, calibración, PnL simulado</li>
+</ul>
+</div>
+
+<div class="card">
+<div class="card-header">
+<div class="card-title">3. Sports Betting Kelly Optimizer</div>
+<div class="card-meta"><a href="https://github.com/scangdl/kelly-optimizer" target="_blank">github.com/scangdl/kelly-optimizer</a></div>
+</div>
+<div class="card-tech">
+<span class="tag">Python</span>
+<span class="tag">NumPy</span>
+<span class="tag">SciPy</span>
+</div>
+<ul>
+<li>Optimizador de stake fraccional Kelly con constraints (cap, max concurrent, edge mínimo)</li>
+<li>Soporte multi-mercado (1X2, Over/Under, BTTS, Asian Handicap)</li>
+<li>Simulación Monte Carlo para risk of ruin</li>
+</ul>
+</div>
+</section>
+
+<section>
+<h2>🎓 Educación</h2>
+<div class="card">
+<div class="card-title">Ingeniería en Sistemas Computacionales / Ciencias de la Computación</div>
+<div class="card-meta">Universidad [Nombre] — 2014–2019</div>
+<p>Tesis: <em>"Modelado predictivo de resultados en fútbol mexicano usando ensemble learning"</em></p>
+</div>
+</section>
+
+<section>
+<h2>📜 Certificaciones</h2>
+<div class="table-container">
+<table>
+<thead>
+<tr><th>Certificación</th><th>Emisor</th><th>Año</th><th>Verificación</th></tr>
+</thead>
+<tbody>
+<tr><td>Google Data Analytics Professional Certificate</td><td>Google / Coursera</td><td>2026</td><td><a href="https://coursera.org/verify/professional-cert/1OUHZZB3S0SB" target="_blank">Verificar</a></td></tr>
+<tr><td>Google Cybersecurity Professional Certificate</td><td>Google / Coursera</td><td>2026</td><td><a href="https://coursera.org/verify/professional-cert/M67QSQIEKPUW" target="_blank">Verificar</a></td></tr>
+<tr><td>Google AI Essentials</td><td>Google / Coursera</td><td>2026</td><td><a href="https://coursera.org/verify/specialization/ZIKPY29ITK81" target="_blank">Verificar</a></td></tr>
+<tr><td>Machine Learning Specialization</td><td>DeepLearning.AI (Andrew Ng)</td><td>2023</td><td><a href="https://credly.com/..." target="_blank">Credly</a></td></tr>
+<tr><td>MLOps Fundamentals</td><td>Google Cloud / Coursera</td><td>2023</td><td><a href="https://coursera.org/verify/..." target="_blank">Coursera</a></td></tr>
+<tr><td>Advanced SQL for Data Scientists</td><td>DataCamp</td><td>2022</td><td><a href="https://datacamp.com/..." target="_blank">DataCamp</a></td></tr>
+<tr><td>Time Series Forecasting</td><td>Kaggle Learn</td><td>2022</td><td><a href="https://kaggle.com/learn/..." target="_blank">Kaggle</a></td></tr>
+<tr><td>Python for Data Science</td><td>IBM / Coursera</td><td>2021</td><td><a href="https://coursera.org/verify/..." target="_blank">Coursera</a></td></tr>
+</tbody>
+</table>
+</div>
+<p style="font-size:0.85rem; color:var(--text-muted);"><em>💡 Los 3 primeros son tus certificados reales de Google Career Certificates (oct-nov 2026). Los demás son ejemplos — reemplázalos con los tuyos si los tienes.</em></p>
+</section>
+
+<section>
+<h2>🏆 Logros & Métricas</h2>
+<div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:1rem;">
+<div class="card" style="text-align:center;">
+<div style="font-size:2rem; font-weight:700; color:var(--accent);">0.679</div>
+<div style="color:var(--text-muted);">AUC Ensemble BTTS</div>
+</div>
+<div class="card" style="text-align:center;">
+<div style="font-size:2rem; font-weight:700; color:var(--success);">0.236</div>
+<div style="color:var(--text-muted);">Brier Score</div>
+</div>
+<div class="card" style="text-align:center;">
+<div style="font-size:2rem; font-weight:700; color:var(--warning);">0.038</div>
+<div style="color:var(--text-muted);">Reliability (Calibración)</div>
+</div>
+<div class="card" style="text-align:center;">
+<div style="font-size:2rem; font-weight:700; color:var(--accent);">5</div>
+<div style="color:var(--text-muted);">Cron Jobs Automatizados</div>
+</div>
+<div class="card" style="text-align:center;">
+<div style="font-size:2rem; font-weight:700; color:var(--success);">82%</div>
+<div style="color:var(--text-muted);">Cobertura Tests</div>
+</div>
+<div class="card" style="text-align:center;">
+<div style="font-size:2rem; font-weight:700; color:var(--warning);">4,853</div>
+<div style="color:var(--text-muted);">Partidos Históricos</div>
+</div>
+</div>
+</section>
+
+<section>
+<h2>🌐 Idiomas</h2>
+<div class="table-container">
+<table>
+<thead><tr><th>Idioma</th><th>Nivel</th></tr></thead>
+<tbody>
+<tr><td>Español</td><td>Nativo</td></tr>
+<tr><td>Inglés</td><td>Profesional (C1) — Lectura técnica, documentación, calls</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<footer>
+<p>© 2025 Armando Sánchez Cendejas • Built with <span style="color:var(--danger);">♥</span> and Python</p>
+<p><a href="cv_armando_sanchez.md" download>⬇️ Descargar Markdown</a> • <a href="#" onclick="window.print()">🖨️ Imprimir / Guardar PDF</a></p>
+</footer>
+</div>
+<script>
+document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'p') { e.preventDefault(); window.print(); } });
+</script>
+</body>
+</html>

@@ -12,11 +12,56 @@ from liga_mx.features.state_builder import StateBuilder
 def sample_master():
     """Create a small sample master DataFrame for testing."""
     data = [
-        {"date": "2024-07-13", "home": "America", "away": "Tigres", "hs": 2, "as_": 1, "res_1x2": "H", "torneo": "Apertura", "anio_torneo": 2024},
-        {"date": "2024-07-14", "home": "Chivas", "away": "Cruz Azul", "hs": 1, "as_": 1, "res_1x2": "D", "torneo": "Apertura", "anio_torneo": 2024},
-        {"date": "2024-07-20", "home": "Tigres", "away": "America", "hs": 0, "as_": 2, "res_1x2": "A", "torneo": "Apertura", "anio_torneo": 2024},
-        {"date": "2024-07-21", "home": "Cruz Azul", "away": "Chivas", "hs": 3, "as_": 0, "res_1x2": "H", "torneo": "Apertura", "anio_torneo": 2024},
-        {"date": "2024-07-27", "home": "America", "away": "Chivas", "hs": None, "as_": None, "res_1x2": None, "torneo": "Apertura", "anio_torneo": 2024},
+        {
+            "date": "2024-07-13",
+            "home": "America",
+            "away": "Tigres",
+            "hs": 2,
+            "as_": 1,
+            "res_1x2": "H",
+            "torneo": "Apertura",
+            "anio_torneo": 2024,
+        },
+        {
+            "date": "2024-07-14",
+            "home": "Chivas",
+            "away": "Cruz Azul",
+            "hs": 1,
+            "as_": 1,
+            "res_1x2": "D",
+            "torneo": "Apertura",
+            "anio_torneo": 2024,
+        },
+        {
+            "date": "2024-07-20",
+            "home": "Tigres",
+            "away": "America",
+            "hs": 0,
+            "as_": 2,
+            "res_1x2": "A",
+            "torneo": "Apertura",
+            "anio_torneo": 2024,
+        },
+        {
+            "date": "2024-07-21",
+            "home": "Cruz Azul",
+            "away": "Chivas",
+            "hs": 3,
+            "as_": 0,
+            "res_1x2": "H",
+            "torneo": "Apertura",
+            "anio_torneo": 2024,
+        },
+        {
+            "date": "2024-07-27",
+            "home": "America",
+            "away": "Chivas",
+            "hs": None,
+            "as_": None,
+            "res_1x2": None,
+            "torneo": "Apertura",
+            "anio_torneo": 2024,
+        },
     ]
     return pd.DataFrame(data)
 
@@ -43,7 +88,7 @@ def test_elo_updates(sample_master):
 
     # Check Elo updated after match
     assert sb.elo["America"] > 1500.0  # Won
-    assert sb.elo["Tigres"] < 1500.0   # Lost
+    assert sb.elo["Tigres"] < 1500.0  # Lost
 
 
 def test_form_features_accumulate(sample_master):
@@ -142,19 +187,41 @@ def test_features_output_structure(sample_master):
     feats_df = sb.build_all()
 
     expected_cols = [
-        "elo_h", "elo_a", "elo_diff",
-        "rest_h", "rest_a", "rest_diff",
-        "gf10_h", "ga10_h", "btts_rate10_h", "ppg10_h",
-        "gf10_a", "ga10_a", "btts_rate10_a", "ppg10_a",
-        "gf_home_as_home", "ga_home_as_home",
-        "gf_away_as_away", "ga_away_as_away",
-        "imp_h", "imp_d", "imp_a",
-        "pos_table_h", "pos_table_a",
-        "ppg_table_h", "ppg_table_a",
-        "h2h_btts_rate", "h2h_gf", "h2h_ga", "h2h_n",
-        "sos_h", "sos_a",
-        "cong_h", "cong_a",
-        "lam_h", "lam_a",
+        "elo_h",
+        "elo_a",
+        "elo_diff",
+        "rest_h",
+        "rest_a",
+        "rest_diff",
+        "gf10_h",
+        "ga10_h",
+        "btts_rate10_h",
+        "ppg10_h",
+        "gf10_a",
+        "ga10_a",
+        "btts_rate10_a",
+        "ppg10_a",
+        "gf_home_as_home",
+        "ga_home_as_home",
+        "gf_away_as_away",
+        "ga_away_as_away",
+        "imp_h",
+        "imp_d",
+        "imp_a",
+        "pos_table_h",
+        "pos_table_a",
+        "ppg_table_h",
+        "ppg_table_a",
+        "h2h_btts_rate",
+        "h2h_gf",
+        "h2h_ga",
+        "h2h_n",
+        "sos_h",
+        "sos_a",
+        "cong_h",
+        "cong_a",
+        "lam_h",
+        "lam_a",
     ]
 
     for col in expected_cols:

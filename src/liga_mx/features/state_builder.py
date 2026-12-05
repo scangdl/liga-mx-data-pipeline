@@ -19,8 +19,6 @@ Used by:
 
 from __future__ import annotations
 
-import json
-import pickle
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +27,6 @@ import pandas as pd
 from scipy.stats import poisson
 
 from liga_mx.config import get_config
-
 
 # ------------------------------------------------------------------
 # Constants (from config)
@@ -89,11 +86,11 @@ class StateBuilder:
         # Mutable state
         self.elo: dict[str, float] = {}
         self.last_match: dict[str, pd.Timestamp] = {}
-        self.hist: dict[str, list[tuple]] = {}          # team -> [(gf, ga, btts, pts, role)]
+        self.hist: dict[str, list[tuple]] = {}  # team -> [(gf, ga, btts, pts, role)]
         self.ewma: dict[str, dict[int, list[float | None]]] = {}  # team -> {role: [atk, def]}
-        self.team_state: dict[str, dict[str, list]] = {}          # team -> {opp_elo: [], dates: []}
-        self.tabla_torneo: dict[tuple, dict[str, list]] = {}      # tor_id -> {team: [pts, gf, ga]}
-        self.h2h: dict[tuple, list] = {}                          # (teamA, teamB) -> [(gf_A, ga_A, btts, date)]
+        self.team_state: dict[str, dict[str, list]] = {}  # team -> {opp_elo: [], dates: []}
+        self.tabla_torneo: dict[tuple, dict[str, list]] = {}  # tor_id -> {team: [pts, gf, ga]}
+        self.h2h: dict[tuple, list] = {}  # (teamA, teamB) -> [(gf_A, ga_A, btts, date)]
         self.lgf_home: list[float] = []
         self.lgf_away: list[float] = []
 
@@ -382,8 +379,7 @@ class StateBuilder:
                 for k, v in self.team_state.items()
             },
             "tabla_torneo": {
-                k: {tk: list(tv) for tk, tv in v.items()}
-                for k, v in self.tabla_torneo.items()
+                k: {tk: list(tv) for tk, tv in v.items()} for k, v in self.tabla_torneo.items()
             },
             "h2h": {k: list(v) for k, v in self.h2h.items()},
             "lgf_h": lgf_h,
@@ -392,7 +388,7 @@ class StateBuilder:
         }
 
     @classmethod
-    def from_state(cls, master: pd.DataFrame, state: dict) -> "StateBuilder":
+    def from_state(cls, master: pd.DataFrame, state: dict) -> StateBuilder:
         """Reconstruct StateBuilder from saved state (for inference)."""
         sb = cls(master.iloc[0:0])  # empty master for structure
         sb.elo = state["elo"]
@@ -404,8 +400,7 @@ class StateBuilder:
             for k, v in state["team_state"].items()
         }
         sb.tabla_torneo = {
-            k: {tk: list(tv) for tk, tv in v.items()}
-            for k, v in state["tabla_torneo"].items()
+            k: {tk: list(tv) for tk, tv in v.items()} for k, v in state["tabla_torneo"].items()
         }
         sb.h2h = {k: list(v) for k, v in state["h2h"].items()}
         # Reconstruct lgf arrays (approximate with constant)
@@ -451,7 +446,7 @@ def build_features_master(master_path: Path) -> pd.DataFrame:
     oa = master.apply(lambda r: _pick_odds(r, pref_a), axis=1)
 
     mask = oh.notna() & od.notna() & oa.notna()
-    inv_sum = (1 / oh + 1 / od + 1 / oa)
+    inv_sum = 1 / oh + 1 / od + 1 / oa
     master["imp_h"] = np.where(mask, (1 / oh) / inv_sum, np.nan)
     master["imp_d"] = np.where(mask, (1 / od) / inv_sum, np.nan)
     master["imp_a"] = np.where(mask, (1 / oa) / inv_sum, np.nan)

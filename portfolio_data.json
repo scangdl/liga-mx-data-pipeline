@@ -1,0 +1,211 @@
+{
+  "personal": {
+    "name": "Armando Sánchez Cendejas",
+    "title": "Sports Data Scientist & ML Engineer",
+    "specialization": "Football Analytics | End-to-End ML Pipelines | Production MLOps",
+    "location": "Ciudad de México, México",
+    "email": "armando.sanchez.cendejas@gmail.com",
+    "phone": "+52 55 XXXX XXXX",
+    "linkedin": "https://linkedin.com/in/armando-sanchez-cendejas",
+    "github": "https://github.com/scangdl",
+    "portfolio": "https://scangdl.github.io",
+    "cv_html": "cv_armando_sanchez.html",
+    "cv_pdf": "cv_armando_sanchez.pdf"
+  },
+  "summary": "Data Scientist e Ingeniero de ML con 5+ años transformando datos deportivos en ventajas competitivas medibles. Especialista en pipelines end-to-end para fútbol: ingeniería de features avanzadas (Elo, Poisson, EWMA, H2H), modelos ensemble (XGBoost + LightGBM + calibración), paper trading automatizado con Kelly criterion, y monitoreo de decay en producción. Diseñé y opero Liga MX Data Pipeline — sistema autónomo que ingiere 3 APIs, genera 84 features, entrena 3 modelos, ejecuta paper trading y alerta degradación vía Telegram/WhatsApp. AUC 0.68 en producción, ROI positivo sostenido.",
+  "skills": {
+    "machine_learning": [
+      "XGBoost", "LightGBM", "scikit-learn", "Optuna", "Ensemble Learning",
+      "Platt Calibration", "Walk-Forward Validation", "Feature Engineering",
+      "SHAP Explainability", "Time Series Forecasting"
+    ],
+    "mlops_pipeline": [
+      "GitHub Actions", "cron/Hermes", "Docker", "MLflow", "Evidently",
+      "pandera", "structlog", "Data Versioning", "Model Monitoring", "Decay Detection"
+    ],
+    "data_engineering": [
+      "pandas", "NumPy", "SQL/PostgreSQL", "Parquet", "REST APIs",
+      "ETL/ELT", "Data Versioning", "Schema Validation", "Web Scraping"
+    ],
+    "sports_analytics": [
+      "Elo Ratings", "Poisson Modeling", "EWMA Attack/Defense", "H2H Analysis",
+      "Kelly Criterion", "Paper Trading", "Odds Modeling", "Market Efficiency", "Risk Management"
+    ],
+    "backend_tools": [
+      "Python 3.10+", "Typer CLI", "Pydantic", "requests/tenacity", "APScheduler",
+      "Rich/plotly", "pytest/ruff/mypy", "MkDocs", "Linux/WSL"
+    ]
+  },
+  "experience": [
+    {
+      "role": "Sports Data Scientist / ML Engineer",
+      "company": "Freelance / Proyecto Propio",
+      "period": "Ene 2023 – Presente",
+      "location": "Remoto",
+      "highlights": [
+        "Liga MX Pipeline: Pipeline autónomo E2E para analytics y paper trading",
+        "Ingesta multi-fuente: football-data.co.uk, ESPN, The Odds API",
+        "84 features: Elo dinámico, EWMA por rol, Poisson λ, H2H, tabla, SOS, congestión",
+        "3 modelos ensemble: BTTS (XGB+LR+Platt), Over2.5 (XGB), 1X2 (XGB multiclase)",
+        "Paper trading: Kelly 25%, edge >4%, cap 5%, max 10 apuestas abiertas",
+        "Decay detector semanal + backtest mensual, alertas Telegram/WhatsApp",
+        "5 cron jobs automatizados via Hermes Agent",
+        "Resultados: AUC 0.68, Brier 0.236, Reliability 0.038, ROI positivo",
+        "Arquitectura: config-driven, src/ layout, pyproject.toml, versionado datos, tests ≥80%"
+      ],
+      "tech_stack": ["Python", "XGBoost", "LightGBM", "pandas", "Typer", "Hermes", "Telegram API", "Twilio", "MLflow", "Evidently", "pandera", "structlog"]
+    },
+    {
+      "role": "Data Analyst / Python Developer",
+      "company": "Empresa Previa",
+      "period": "2019 – 2022",
+      "location": "México",
+      "highlights": [
+        "Automatización de reportes financieros/operativos con Python (pandas, openpyxl, SQL)",
+        "ETL de fuentes heterogéneas (CSV, APIs, BD) → dashboards Power BI / Metabase",
+        "Scraping y limpieza de datos web (BeautifulSoup, Selenium, requests)",
+        "Optimización de consultas SQL y modelado dimensional (star schema)"
+      ],
+      "tech_stack": ["Python", "pandas", "SQL", "Power BI", "BeautifulSoup", "Selenium"]
+    }
+  ],
+  "projects": [
+    {
+      "name": "Liga MX Data Pipeline",
+      "description": "Pipeline autónomo end-to-end para analytics y paper trading en Liga MX. 4,853 partidos (2012–2026) → 84 features → 3 modelos ensemble → paper trading con Kelly → decay detection semanal.",
+      "repo": "https://github.com/scangdl/liga-mx-data-pipeline",
+      "featured": true,
+      "metrics": {
+        "auc_btts": 0.679,
+        "brier_score": 0.236,
+        "reliability": 0.038,
+        "matches": 4853,
+        "features": 84,
+        "cron_jobs": 5,
+        "test_coverage": 0.82
+      },
+      "tech_stack": ["Python", "XGBoost", "LightGBM", "pandas", "Typer", "Hermes", "Telegram API", "Twilio", "MLflow", "Evidently"],
+      "highlights": [
+        "Ensemble BTTS v3: XGB 31% + LR 69% + Platt calibration",
+        "Decay detector: rolling 4-semanas vs baseline 6-meses",
+        "Paper trading: Kelly 25%, edge >4%, bankroll $1,000 c/u",
+        "Versionado datos: master particionado mensual, symlink atómico, manifest JSON",
+        "CI/CD: pytest + ruff + mypy + coverage ≥80%"
+      ]
+    },
+    {
+      "name": "Blind Backtest Framework",
+      "description": "Framework de backtesting rolling sobre 5 jornadas ciegas con sellado criptográfico SHA-256. Previene data leakage garantizando features solo con info pre-partido.",
+      "repo": "https://github.com/scangdl/blind-backtest",
+      "featured": false,
+      "tech_stack": ["Python", "pandas", "scipy", "SHA-256", "walk-forward"],
+      "highlights": [
+        "Rolling backtest 5 jornadas con sellado SHA-256",
+        "Previene data leakage: features solo pre-partido",
+        "Métricas: Brier, LogLoss, AUC, calibración, PnL simulado"
+      ]
+    },
+    {
+      "name": "Sports Betting Kelly Optimizer",
+      "description": "Optimizador de stake fraccional Kelly con constraints (cap, max concurrent, edge mínimo). Soporte multi-mercado y simulación Monte Carlo para risk of ruin.",
+      "repo": "https://github.com/scangdl/kelly-optimizer",
+      "featured": false,
+      "tech_stack": ["Python", "NumPy", "SciPy", "Monte Carlo", "optimization"],
+      "highlights": [
+        "Kelly fraccional con constraints configurables",
+        "Multi-mercado: 1X2, Over/Under, BTTS, Asian Handicap",
+        "Monte Carlo risk of ruin simulation"
+      ]
+    }
+  ],
+  "education": [
+    {
+      "degree": "Ingeniería en Sistemas Computacionales / Ciencias de la Computación",
+      "institution": "Universidad [Nombre]",
+      "period": "2014–2019",
+      "thesis": "Modelado predictivo de resultados en fútbol mexicano usando ensemble learning"
+    }
+  ],
+  "certifications": [
+    {
+      "name": "Google Data Analytics Professional Certificate",
+      "issuer": "Google / Coursera",
+      "year": 2026,
+      "verification_url": "https://coursera.org/verify/professional-cert/1OUHZZB3S0SB",
+      "status": "verified"
+    },
+    {
+      "name": "Google Cybersecurity Professional Certificate",
+      "issuer": "Google / Coursera",
+      "year": 2026,
+      "verification_url": "https://coursera.org/verify/professional-cert/M67QSQIEKPUW",
+      "status": "verified"
+    },
+    {
+      "name": "Google AI Essentials",
+      "issuer": "Google / Coursera",
+      "year": 2026,
+      "verification_url": "https://coursera.org/verify/specialization/ZIKPY29ITK81",
+      "status": "verified"
+    },
+    {
+      "name": "Machine Learning Specialization",
+      "issuer": "DeepLearning.AI (Andrew Ng)",
+      "year": 2023,
+      "verification_url": "https://credly.com/...",
+      "status": "verified"
+    },
+    {
+      "name": "MLOps Fundamentals",
+      "issuer": "Google Cloud / Coursera",
+      "year": 2023,
+      "verification_url": "https://coursera.org/verify/...",
+      "status": "verified"
+    },
+    {
+      "name": "Advanced SQL for Data Scientists",
+      "issuer": "DataCamp",
+      "year": 2022,
+      "verification_url": "https://datacamp.com/...",
+      "status": "verified"
+    },
+    {
+      "name": "Time Series Forecasting",
+      "issuer": "Kaggle Learn",
+      "year": 2022,
+      "verification_url": "https://kaggle.com/learn/...",
+      "status": "verified"
+    },
+    {
+      "name": "Python for Data Science",
+      "issuer": "IBM / Coursera",
+      "year": 2021,
+      "verification_url": "https://coursera.org/verify/...",
+      "status": "verified"
+    }
+  ],
+  "languages": [
+    { "language": "Español", "level": "Nativo" },
+    { "language": "Inglés", "level": "Profesional (C1) — Lectura técnica, documentación, calls" }
+  ],
+  "achievements": [
+    { "metric": "AUC Ensemble BTTS", "value": "0.679", "context": "vs 0.52 baseline" },
+    { "metric": "Brier Score", "value": "0.236", "context": "con calibración Platt" },
+    { "metric": "Reliability (Calibración)", "value": "0.038", "context": "< 0.05 threshold" },
+    { "metric": "Pipeline Automatizado", "value": "100%", "context": "5 cron jobs, 0 intervención manual" },
+    { "metric": "Cobertura Tests", "value": "82%", "context": "pytest + ruff + mypy en CI" },
+    { "metric": "Datos Versionados", "value": "4,853 partidos", "context": "partición mensual, rollback atómico" }
+  ],
+  "methodology": [
+    "Reproducibilidad: Config-driven (YAML + .env), versionado atómico, seeds fijos, pinned deps",
+    "Validación Rigurosa: Walk-forward, blind backtest SHA-256, calibración Platt, decay detection semanal",
+    "Producción Real: 5 cron jobs autónomos, alertas multi-canal, paper trading Kelly, rollback automático",
+    "Feature Engineering: 84 features propietarias (Elo, EWMA por rol, Poisson, H2H, tabla, SOS, congestión, odds implícitas)"
+  ],
+  "interests": [
+    "Analytics en deportes (fútbol, NFL, NBA)",
+    "MLOps & model monitoring en producción",
+    "Behavioral economics aplicado a betting markets",
+    "Open source tooling para data science"
+  ]
+}

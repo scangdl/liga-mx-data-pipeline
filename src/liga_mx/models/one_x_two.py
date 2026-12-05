@@ -4,15 +4,14 @@ from __future__ import annotations
 
 import pickle
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 import pandas as pd
 from xgboost import XGBClassifier
 
 from liga_mx.config import get_config, get_path
-from liga_mx.models.base import ModelBase, ModelBundle
 from liga_mx.features import add_advanced_features
+from liga_mx.models.base import ModelBase, ModelBundle
 
 
 class OneXTwoModel(ModelBase):
@@ -83,16 +82,12 @@ class OneXTwoModel(ModelBase):
             early_stopping_rounds=early_stopping,
             **xgb_params,
         )
-        xgb_model.fit(
-            X_train_s, y_train,
-            eval_set=[(X_test_s, y_test)],
-            verbose=False
-        )
+        xgb_model.fit(X_train_s, y_train, eval_set=[(X_test_s, y_test)], verbose=False)
 
         self.model = xgb_model
 
         # Evaluation
-        from sklearn.metrics import log_loss, accuracy_score, classification_report
+        from sklearn.metrics import accuracy_score, classification_report, log_loss
 
         p = xgb_model.predict_proba(X_test_s)
         pred = p.argmax(axis=1)
@@ -115,7 +110,9 @@ class OneXTwoModel(ModelBase):
         # Would need implied odds - skip for now
 
         # Feature importance
-        imp = pd.Series(xgb_model.feature_importances_, index=self.feature_set).sort_values(ascending=False)
+        imp = pd.Series(xgb_model.feature_importances_, index=self.feature_set).sort_values(
+            ascending=False
+        )
         _log(f"Top 15 features:\n{imp.head(15).round(4).to_string()}")
 
         # Save metrics
@@ -136,7 +133,9 @@ class OneXTwoModel(ModelBase):
         _log(f"  Accuracy: {results['accuracy']:.3f}")
         _log(f"  LogLoss: {results['logloss']:.4f}")
         for cls in ["H", "D", "A"]:
-            _log(f"  {cls}: P={results[f'{cls}_precision']:.3f} R={results[f'{cls}_recall']:.3f} F1={results[f'{cls}_f1']:.3f}")
+            _log(
+                f"  {cls}: P={results[f'{cls}_precision']:.3f} R={results[f'{cls}_recall']:.3f} F1={results[f'{cls}_f1']:.3f}"
+            )
 
         return results
 
@@ -177,7 +176,7 @@ class OneXTwoModel(ModelBase):
         return path
 
     @classmethod
-    def load(cls, path: Path) -> "OneXTwoModel":
+    def load(cls, path: Path) -> OneXTwoModel:
         """Load model from disk."""
         with open(path, "rb") as f:
             bundle = pickle.load(f)

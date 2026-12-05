@@ -8,21 +8,21 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from scipy.stats import poisson
 from scipy.optimize import minimize
+from scipy.stats import poisson
 from sklearn.linear_model import LogisticRegression
-from sklearn.preprocessing import StandardScaler
 from xgboost import XGBClassifier
 
 try:
     from lightgbm import LGBMClassifier
+
     HAS_LGBM = True
 except (ImportError, OSError):
     HAS_LGBM = False
 
 from liga_mx.config import get_config, get_path
+from liga_mx.features import add_advanced_features
 from liga_mx.models.base import ModelBase, ModelBundle
-from liga_mx.features import StateBuilder, add_advanced_features, poisson_btts_prob
 
 
 class BTTSModel(ModelBase):
@@ -36,7 +36,9 @@ class BTTSModel(ModelBase):
             feature_set=cfg.features.extended_features,
             config=cfg.models.btts,
         )
-        self.ensemble_weights = cfg.models.btts.get("ensemble_weights", {"xgb": 0.85, "lr": 0.10, "lgb": 0.05})
+        self.ensemble_weights = cfg.models.btts.get(
+            "ensemble_weights", {"xgb": 0.85, "lr": 0.10, "lgb": 0.05}
+        )
         self.calibration = cfg.models.btts.get("calibration", "platt")
         self._lr_model: LogisticRegression | None = None
         self._lgb_model: Any = None
@@ -79,7 +81,9 @@ class BTTSModel(ModelBase):
 
         # Train LogisticRegression
         _log("Training LogisticRegression...")
-        lr_model = LogisticRegression(max_iter=3000, C=1.0, random_state=42, class_weight="balanced")
+        lr_model = LogisticRegression(
+            max_iter=3000, C=1.0, random_state=42, class_weight="balanced"
+        )
         lr_model.fit(X_tr, y_tr)
         p_lr = lr_model.predict_proba(X_test_s)[:, 1]
 
@@ -111,9 +115,7 @@ class BTTSModel(ModelBase):
         lam_mask = pool.loc[is_test, "lam_h"].notna() & pool.loc[is_test, "lam_a"].notna()
         p_poisson = np.full(len(y_test), np.nan)
         if lam_mask.any():
-            p_poisson[lam_mask] = (
-                1 - poisson.pmf(0, pool.loc[is_test, "lam_h"][lam_mask])
-            ) * (
+            p_poisson[lam_mask] = (1 - poisson.pmf(0, pool.loc[is_test, "lam_h"][lam_mask])) * (
                 1 - poisson.pmf(0, pool.loc[is_test, "lam_a"][lam_mask])
             )
 
@@ -131,6 +133,7 @@ class BTTSModel(ModelBase):
             w = w / w.sum()
             p_ens = (preds * w).sum(axis=1)
             from sklearn.metrics import brier_score_loss
+
             return brier_score_loss(y_test, p_ens)
 
         w0 = np.ones(len(model_names)) / len(model_names)
@@ -170,7 +173,7 @@ class BTTSModel(ModelBase):
         self._lgb_model = lgb_model
 
         # Evaluation
-        from sklearn.metrics import roc_auc_score, brier_score_loss, log_loss, accuracy_score
+        from sklearn.metrics import accuracy_score, brier_score_loss, log_loss, roc_auc_score
 
         results = {}
         for name, p in {"xgb": p_xgb, "lr": p_lr, "ensemble": p_ens}.items():
@@ -196,7 +199,9 @@ class BTTSModel(ModelBase):
             }
 
         # Feature importance
-        imp = pd.Series(xgb_model.feature_importances_, index=self.feature_set).sort_values(ascending=False)
+        imp = pd.Series(xgb_model.feature_importances_, index=self.feature_set).sort_values(
+            ascending=False
+        )
         _log(f"Top 20 features:\n{imp.head(20).round(4).to_string()}")
 
         # Save metrics
@@ -224,7 +229,9 @@ class BTTSModel(ModelBase):
 
         _log("Training complete!")
         for name, r in results.items():
-            _log(f"  {name:10s} AUC={r['auc']:.4f} Brier={r['brier']:.4f} LogLoss={r['logloss']:.4f} Acc={r['acc']:.3f}")
+            _log(
+                f"  {name:10s} AUC={r['auc']:.4f} Brier={r['brier']:.4f} LogLoss={r['logloss']:.4f} Acc={r['acc']:.3f}"
+            )
 
         return self.bundle.metrics
 
@@ -284,7 +291,7 @@ class BTTSModel(ModelBase):
         return path
 
     @classmethod
-    def load(cls, path: Path) -> "BTTSModel":
+    def load(cls, path: Path) -> BTTSModel:
         """Load ensemble from disk."""
         with open(path, "rb") as f:
             bundle = pickle.load(f)
