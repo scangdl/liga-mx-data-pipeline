@@ -42,7 +42,49 @@ def build_master(force_rebuild: bool = False) -> pd.DataFrame:
     _log("=== Building Liga MX Master ===")
 
     # ============================================================
-    # 1. KAGGLE MIRROR — 2012 a 2024
+    # 1. HISTORICAL 2012-2018 (ligamx_2012_2018.parquet)
+    # ============================================================
+    _log("Loading historical 2012-2018 data...")
+    hist_path = get_path("data_dir") / "ligamx_2012_2018.parquet"
+    if hist_path.exists():
+        hist = pd.read_parquet(hist_path)
+        _log(f"  Historical: {len(hist)} rows, cols: {list(hist.columns)}")
+        # Check date range
+        if "date" in hist.columns:
+            hist["date"] = pd.to_datetime(hist["date"])
+            _log(f"  Date range: {hist['date'].min().date()} -> {hist['date'].max().date()}")
+        # Normalize team names
+        if "home_team" in hist.columns and "away_team" in hist.columns:
+            hist["home"] = canon_series(hist["home_team"])
+            hist["away"] = canon_series(hist["away_team"])
+            # Rename columns to match our schema
+            hist = hist.rename(
+                columns={
+                    "home_score": "hs",
+                    "away_score": "as_",
+                    "result_code": "res_1x2",
+                }
+            )
+            # Keep relevant columns
+            keep_cols = [
+                "date", "home", "away", "hs", "as_", "res_1x2",
+                "odds_home_pinnacle", "odds_draw_pinnacle", "odds_away_pinnacle",
+                "odds_home_max", "odds_draw_max", "odds_away_max",
+                "odds_home_avg", "odds_draw_avg", "odds_away_avg",
+            ]
+            hist = hist[[c for c in keep_cols if c in hist.columns]]
+            # Ensure res_1x2 is int (-1, 0, 1)
+            hist["res_1x2"] = hist["res_1x2"].astype(int)
+            _log(f"  Historical normalized: {len(hist)} rows")
+        else:
+            _log("  Historical data missing required columns, skipping")
+            hist = pd.DataFrame()
+    else:
+        _log(f"  Historical file not found at {hist_path}, skipping")
+        hist = pd.DataFrame()
+
+    # ============================================================
+    # 2. KAGGLE MIRROR — 2012 a 2024
     # ============================================================
     _log("Loading Kaggle mirror...")
     kag_path = get_path("kaggle_raw")
@@ -53,11 +95,13 @@ def build_master(force_rebuild: bool = False) -> pd.DataFrame:
     kag["date"] = pd.to_datetime(kag["MatchDate"], errors="coerce")
     kag["home"] = canon_series(kag["HomeTeam"])
     kag["away"] = canon_series(kag["AwayTeam"])
+    # Map FTResult (H/D/A) to res_1x2 (1/0/-1)
+    res_map = {"H": 1, "D": 0, "A": -1}
+    kag["res_1x2"] = kag["FTResult"].map(res_map).astype("Int64")
     kag = kag.rename(
         columns={
             "FTHome": "hs",
             "FTAway": "as_",
-            "FTResult": "res_1x2",
             "OddHome": "odd_h_kag",
             "OddDraw": "odd_d_kag",
             "OddAway": "odd_a_kag",
@@ -92,7 +136,7 @@ def build_master(force_rebuild: bool = False) -> pd.DataFrame:
     _log(f"  Kaggle: {len(kag)} rows, {kag['date'].min().date()} -> {kag['date'].max().date()}")
 
     # ============================================================
-    # 2. FOOTBALL-DATA — jul/2018 a 2026
+    # 3. FOOTBALL-DATA — jul/2018 a 2026
     # ============================================================
     _log("Loading football-data.co.uk...")
     fd_path = get_path("football_data_odds")
@@ -107,11 +151,13 @@ def build_master(force_rebuild: bool = False) -> pd.DataFrame:
     fd["date"] = pd.to_datetime(fd["Date"], dayfirst=True, errors="coerce")
     fd["home"] = canon_series(fd["Home"])
     fd["away"] = canon_series(fd["Away"])
+    # Map Res (H/D/A) to res_1x2 (1/0/-1)
+    res_map = {"H": 1, "D": 0, "A": -1}
+    fd["res_1x2"] = fd["Res"].map(res_map).astype("Int64")
     fd = fd.rename(
         columns={
             "HG": "hs",
             "AG": "as_",
-            "Res": "res_1x2",
             "PSCH": "odd_h_psc",
             "PSCD": "odd_d_psc",
             "PSCA": "odd_a_psc",
@@ -135,13 +181,28 @@ def build_master(force_rebuild: bool = False) -> pd.DataFrame:
     _log(f"  Partidos sin jugar (hs nulo): {fd['hs'].isna().sum()}")
 
     # ============================================================
-    # 3. UNION KAGGLE + FOOTBALL-DATA
+    # 4. UNION HISTORICAL + KAGGLE + FOOTBALL-DATA
     # ============================================================
-    _log("Uniting Kaggle (pre-jul/2018) + football-data...")
+    _log("Uniting Historical (pre-2018) + Kaggle + football-data...")
+
+    # Start with historical (pre-2018)
+    parts = []
+    if not hist.empty:
+        parts.append(hist)
+        _log(f"  Historical: {len(hist)} rows")
+
+    # Kaggle pre-football-data
     cut = fd["date"].min()
     kag_only = kag[kag["date"] < cut]
     _log(f"  Kaggle pre-{cut.date()}: {len(kag_only)} rows")
-    base = pd.concat([kag_only, fd], ignore_index=True, sort=False)
+    if not kag_only.empty:
+        parts.append(kag_only)
+
+    # football-data
+    parts.append(fd)
+    _log(f"  football-data: {len(fd)} rows")
+
+    base = pd.concat(parts, ignore_index=True, sort=False)
     base = base.sort_values("date").reset_index(drop=True)
     base = base.drop_duplicates(subset=["date", "home", "away"], keep="last")
     _log(

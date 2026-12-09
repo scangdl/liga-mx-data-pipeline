@@ -99,6 +99,9 @@ class PaperTrader:
         # Master teams for name canonicalization
         self.master_teams = set(pd.read_parquet(get_path("master_parquet"))["home"].unique())
 
+        # Load odds_complete for CLV validation
+        self._odds_complete = self._load_odds_complete()
+
     def _load_models(self) -> None:
         """Load all models."""
         self.models = {}
@@ -153,6 +156,55 @@ class PaperTrader:
             except Exception as e:
                 log.warning(f"Odds API CSV unreadable: {e}")
         return ou_api
+
+    def _load_odds_complete(self) -> pd.DataFrame | None:
+        """Load odds_complete_2012_2026.parquet for CLV validation.
+        
+        Contains Pinnacle and Bet365 closing odds (h2h market) from 2012-2026.
+        """
+        odds_complete_path = get_path("data_dir") / "odds_complete_2012_2026.parquet"
+        if not odds_complete_path.exists():
+            log.warning(f"odds_complete not found at {odds_complete_path}")
+            return None
+        try:
+            df = pd.read_parquet(odds_complete_path)
+            # Normalize team names
+            from liga_mx.data.team_names import canon
+            df["home_norm"] = df["home_team"].apply(canon)
+            df["away_norm"] = df["away_team"].apply(canon)
+            df["commence_norm"] = pd.to_datetime(df["commence_time"]).dt.normalize()
+            log.info(f"Loaded odds_complete: {len(df)} rows from {df['commence_norm'].min().date()} to {df['commence_norm'].max().date()}")
+            return df
+        except Exception as e:
+            log.warning(f"Failed to load odds_complete: {e}")
+            return None
+
+    def _get_closing_odds_complete(self, home: str, away: str, d_local: pd.Timestamp) -> tuple[float | None, float | None, float | None]:
+        """Get closing odds from odds_complete_2012_2026.parquet (Pinnacle preferred, then Bet365).
+        
+        Returns: (home_odds, draw_odds, away_odds) or (None, None, None)
+        """
+        if not hasattr(self, "_odds_complete") or self._odds_complete is None:
+            return None, None, None
+
+        df = self._odds_complete
+        # Match with ±1 day tolerance
+        for off in (-1, 0, 1):
+            d = d_local + pd.Timedelta(days=off)
+            sub = df[
+                (df["commence_norm"] == d)
+                & (df["home_norm"] == home)
+                & (df["away_norm"] == away)
+            ]
+            if not sub.empty:
+                # Prefer Pinnacle (sharper), then Bet365
+                for book in ["pinnacle", "bet365"]:
+                    book_rows = sub[sub["bookmaker"] == book]
+                    if not book_rows.empty:
+                        row = book_rows.iloc[0]
+                        if pd.notna(row["home_odds"]) and pd.notna(row["draw_odds"]) and pd.notna(row["away_odds"]):
+                            return float(row["home_odds"]), float(row["draw_odds"]), float(row["away_odds"])
+        return None, None, None
 
     def _get_odds_for_fixture(
         self, ou_api: dict, fx: dict, home: str, away: str, d_local: pd.Timestamp, market: str

@@ -32,8 +32,42 @@ class OneXTwoModel(ModelBase):
 
     def _prepare_data(self, df: pd.DataFrame) -> tuple:
         """Override to handle multiclass target."""
-        pool = df[df[self.target].notna()].copy()
-        pool["y"] = pool[self.target].map(self.target_map)
+        # Handle both old string format (H/D/A) and new int format (-1/0/1)
+        _log(f"DEBUG: target={self.target}, df columns={list(df.columns)[:20]}...")
+        _log(f"DEBUG: target in df={self.target in df.columns}")
+        _log(f"DEBUG: target dtype={df[self.target].dtype if self.target in df.columns else 'MISSING'}")
+        _log(f"DEBUG: target notna count={df[self.target].notna().sum()}")
+        _log(f"DEBUG: df.index={df.index[:5]}")
+        _log(f"DEBUG: df[self.target].head()={df[self.target].head()}")
+        
+        mask = df[self.target].notna()
+        _log(f"DEBUG: mask.sum()={mask.sum()}")
+        _log(f"DEBUG: mask.dtype={mask.dtype}")
+        _log(f"DEBUG: mask.head()={mask.head()}")
+        
+        pool = df[mask].copy()
+        
+        _log(f"DEBUG: pool shape={pool.shape}")
+        
+        # Check if target is already numeric
+        if pool[self.target].dtype in ['int64', 'int32', 'float64', 'Int64', 'Int32']:
+            # Map -1/0/1 to 0/1/2 for XGBoost
+            target_map_num = {-1: 2, 0: 1, 1: 0}  # A=2, D=1, H=0
+            _log(f"DEBUG: mapping target with {target_map_num}")
+            pool["y"] = pool[self.target].map(target_map_num)
+            _log(f"DEBUG: after map y sample={pool['y'].head()}")
+        else:
+            # Old string format
+            pool["y"] = pool[self.target].map(self.target_map)
+        
+        # Drop any rows where mapping failed
+        _log(f"DEBUG: y notna count before drop={pool['y'].notna().sum()}")
+        pool = pool[pool["y"].notna()].copy()
+        pool["y"] = pool["y"].astype(int)
+
+        # DEBUG
+        _log(f"DEBUG: pool shape={pool.shape}, feature_set={self.feature_set}")
+        _log(f"DEBUG: y value_counts={pool['y'].value_counts().to_dict()}")
 
         X = pool[self.feature_set].copy()
         y = pool["y"].values
@@ -41,14 +75,17 @@ class OneXTwoModel(ModelBase):
 
         cut = pd.Timestamp(self.bundle.train_cut)
         is_test = dates >= cut
+        _log(f"DEBUG: is_test sum={is_test.sum()}, train={ (~is_test).sum()}")
 
         X_train, y_train = X[~is_test], y[~is_test]
         X_test, y_test = X[is_test], y[is_test]
+        _log(f"DEBUG: X_train shape={X_train.shape}, X_test shape={X_test.shape}")
 
         self._means = X_train.mean()
         self.bundle.impute_means = self._means.to_dict()
         X_train = X_train.fillna(self._means)
         X_test = X_test.fillna(self._means)
+        _log(f"DEBUG: X_train after fillna shape={X_train.shape}, NaN={X_train.isna().sum().sum()}")
 
         X_train_s = self._scaler.fit_transform(X_train)
         X_test_s = self._scaler.transform(X_test)

@@ -86,6 +86,25 @@ def add_advanced_features(df: pd.DataFrame) -> pd.DataFrame:
     df["total_defense"] = df["ga10_h"] + df["ga10_a"]
     df["attack_def_balance"] = df["total_attack"] / (df["total_defense"] + 1e-6)
 
+    # xG derived features (handle missing gracefully)
+    if "xG_pg_h" in df.columns and "xG_pg_a" in df.columns:
+        df["xG_diff"] = df["xG_pg_h"] - df["xG_pg_a"]
+        df["xGA_diff"] = df["xGA_pg_h"] - df["xGA_pg_a"]
+        df["xGD_diff"] = df["xGD_pg_h"] - df["xGD_pg_a"]
+        df["xG_sum"] = df["xG_pg_h"] + df["xG_pg_a"]
+        df["xGA_sum"] = df["xGA_pg_h"] + df["xGA_pg_a"]
+        df["xG_vs_actual_h"] = df["xG_pg_h"] - df["gf10_h"]
+        df["xG_vs_actual_a"] = df["xG_pg_a"] - df["gf10_a"]
+    else:
+        # Fill with NaN so they don't break downstream
+        df["xG_diff"] = np.nan
+        df["xGA_diff"] = np.nan
+        df["xGD_diff"] = np.nan
+        df["xG_sum"] = np.nan
+        df["xGA_sum"] = np.nan
+        df["xG_vs_actual_h"] = np.nan
+        df["xG_vs_actual_a"] = np.nan
+
     return df
 
 

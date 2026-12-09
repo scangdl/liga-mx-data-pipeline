@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import poisson
 
-from liga_mx.config import get_config
+from liga_mx.config import get_config, get_path
 
 # ------------------------------------------------------------------
 # Constants (from config)
@@ -36,6 +36,80 @@ K = _cfg.features.elo_k
 HOME_ADV = _cfg.features.elo_home_advantage
 ALPHA_EWMA = _cfg.features.ewma_alpha
 LGF_WINDOW = _cfg.features.lgf_window
+
+
+# ------------------------------------------------------------------
+# xG Seasonal Features Loader
+# ------------------------------------------------------------------
+_XG_DF: pd.DataFrame | None = None
+
+
+def _load_xg_seasonal() -> pd.DataFrame:
+    """Load xG seasonal data from footystats_xg_2023_2025.csv."""
+    global _XG_DF
+    if _XG_DF is not None:
+        return _XG_DF
+
+    xg_path = get_path("data_dir") / "footystats_xg_2023_2025.csv"
+    if not xg_path.exists():
+        _log(f"xG data not found at {xg_path}, using empty DataFrame")
+        _XG_DF = pd.DataFrame(columns=["season", "team", "xG_pg", "xGA_pg", "xGD_pg", "GF_pg", "GA_pg"])
+        return _XG_DF
+
+    df = pd.read_csv(xg_path)
+    # Normalize team names to match our canonical names
+    from liga_mx.data.team_names import canon
+
+    df["team_norm"] = df["team"].apply(canon)
+
+    # Aggregate by season and team (in case of duplicates)
+    df = df.groupby(["season", "team_norm"]).agg({
+        "xG": "mean",
+        "xGA": "mean",
+        "xGD": "mean",
+        "GF": "mean",
+        "GA": "mean",
+        "mp": "mean",
+    }).reset_index()
+
+    # Per-game rates
+    df["xG_pg"] = df["xG"]
+    df["xGA_pg"] = df["xGA"]
+    df["xGD_pg"] = df["xGD"]
+    df["GF_pg"] = df["GF"]
+    df["GA_pg"] = df["GA"]
+
+    _XG_DF = df
+    _log(f"Loaded xG seasonal data: {len(df)} team-seasons ({df['season'].nunique()} seasons)")
+    return _XG_DF
+
+
+def _get_xg_features(season: str | int, team: str) -> tuple[float, float, float, float, float]:
+    """Get xG features for a team in a given season.
+    Returns: (xG_pg, xGA_pg, xGD_pg, GF_pg, GA_pg)"""
+    xg_df = _load_xg_seasonal()
+    if xg_df.empty:
+        return np.nan, np.nan, np.nan, np.nan, np.nan
+
+    # Normalize season format (e.g., "2023" -> "2023", "2023/2024" -> "2023")
+    season_str = str(season)
+    if "/" in season_str:
+        season_str = season_str.split("/")[0]
+
+    row = xg_df[(xg_df["season"] == season_str) & (xg_df["team_norm"] == team)]
+    if row.empty:
+        # Try fuzzy match on team
+        for t in xg_df["team_norm"].unique():
+            if t in team or team in t:
+                row = xg_df[(xg_df["season"] == season_str) & (xg_df["team_norm"] == t)]
+                if not row.empty:
+                    break
+
+    if row.empty:
+        return np.nan, np.nan, np.nan, np.nan, np.nan
+
+    r = row.iloc[0]
+    return float(r["xG_pg"]), float(r["xGA_pg"]), float(r["xGD_pg"]), float(r["GF_pg"]), float(r["GA_pg"])
 
 
 # ------------------------------------------------------------------
@@ -215,6 +289,21 @@ class StateBuilder:
         as_ = row["as_"] if pd.notna(row["as_"]) else np.nan
         played = pd.notna(hs) and pd.notna(as_)
 
+        # --- Season for xG features ---
+        season_raw = row.get("anio_torneo") or row.get("season")
+        season: str | int = 0  # default
+        if season_raw is not None:
+            season = season_raw
+        elif hasattr(d, "year"):
+            # Approximate season from date
+            year = d.year
+            month = d.month
+            season = year if month >= 7 else year - 1
+
+        # --- xG seasonal features ---
+        xG_pg_h, xGA_pg_h, xGD_pg_h, GF_pg_h, GA_pg_h = _get_xg_features(season, h)
+        xG_pg_a, xGA_pg_a, xGD_pg_a, GF_pg_a, GA_pg_a = _get_xg_features(season, a)
+
         # --- Elo pre-match ---
         eh = self._get_elo(h)
         ea = self._get_elo(a)
@@ -277,6 +366,17 @@ class StateBuilder:
             "imp_h": imp_h,
             "imp_d": imp_d,
             "imp_a": imp_a,
+            # xG seasonal features
+            "xG_pg_h": xG_pg_h,
+            "xGA_pg_h": xGA_pg_h,
+            "xGD_pg_h": xGD_pg_h,
+            "GF_pg_h": GF_pg_h,
+            "GA_pg_h": GA_pg_h,
+            "xG_pg_a": xG_pg_a,
+            "xGA_pg_a": xGA_pg_a,
+            "xGD_pg_a": xGD_pg_a,
+            "GF_pg_a": GF_pg_a,
+            "GA_pg_a": GA_pg_a,
             # Extended
             "pos_table_h": pos_h,
             "pos_table_a": pos_a,
