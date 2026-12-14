@@ -18,7 +18,8 @@ RUN useradd -m -u 1000 appuser
 WORKDIR /app
 
 # Copy dependency files first (for cache)
-COPY pyproject.toml ./
+COPY pyproject.toml README.md ./
+COPY src/ ./src/
 
 # Install Python dependencies
 RUN pip install --no-cache-dir -e ".[dev]"
