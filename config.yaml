@@ -3,7 +3,7 @@
 # ============================================================
 
 paths:
-  project_root: "/home/scan/liga-mx-data-pipeline"
+  project_root: "."
   data_dir: "data"
   models_dir: "data/models"
   predictions_dir: "predictions"
