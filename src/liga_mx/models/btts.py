@@ -51,9 +51,7 @@ class BTTSModel(ModelBase):
         self._imputer: SimpleImputer | None = None
         self._xgb_params = {"tree_method": "hist", "device": "cpu"}
 
-    def _prepare_data(
-        self, df: pd.DataFrame
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, pd.DataFrame, pd.Series]:
+    def _prepare_data(self, df: pd.DataFrame) -> tuple[Any, Any, Any, Any, pd.DataFrame, pd.Series]:
         """Apply the season window and create an untouched temporal holdout."""
         if self.training_window_seasons and self.training_window_seasons > 0:
             season_col = "Season" if "Season" in df.columns else "season"
@@ -325,7 +323,7 @@ class BTTSModel(ModelBase):
         probability = self._blend_components(self._component_predictions(X))
         if self._platt is not None:
             probability = self._platt.predict_proba(probability.reshape(-1, 1))[:, 1]
-        return np.clip(probability, 0.0, 1.0)
+        return np.asarray(np.clip(probability, 0.0, 1.0))
 
     def save(self, path: Path | None = None) -> Path:
         """Save the complete ensemble, including Benter and calibration."""

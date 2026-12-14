@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pickle
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -32,9 +33,7 @@ class OneXTwoModel(ModelBase):
         # Force CPU training to avoid CUDA driver issues
         self._xgb_params = {"tree_method": "hist", "device": "cpu"}
 
-    def _prepare_data(
-        self, df: pd.DataFrame
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, pd.DataFrame, pd.Series]:
+    def _prepare_data(self, df: pd.DataFrame) -> tuple[Any, Any, Any, Any, pd.DataFrame, pd.Series]:
         """Override to handle multiclass target."""
         # Handle both old string format (H/D/A) and new int format (-1/0/1)
         _log(f"DEBUG: target={self.target}, df columns={list(df.columns)[:20]}...")
@@ -203,7 +202,7 @@ class OneXTwoModel(ModelBase):
 
         X = X[self.feature_set].fillna(pd.Series(self.bundle.impute_means))
         Xs = self.bundle.scaler.transform(X) if self.bundle.scaler is not None else X.values
-        return self.model.predict_proba(Xs)
+        return np.asarray(self.model.predict_proba(Xs))
 
     def predict(self, X: pd.DataFrame) -> np.ndarray:
         """Predict 1X2 class (H/D/A)."""

@@ -58,9 +58,7 @@ class ModelBase:
         self._scaler = StandardScaler()
         self._means: pd.Series | None = None
 
-    def _prepare_data(
-        self, df: pd.DataFrame
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, pd.DataFrame, pd.Series]:
+    def _prepare_data(self, df: pd.DataFrame) -> tuple[Any, Any, Any, Any, pd.DataFrame, pd.Series]:
         """Prepare features and target from DataFrame."""
         pool = df[df[self.target].notna()].copy()
         X = pool[self.feature_set].copy()

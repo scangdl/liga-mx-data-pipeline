@@ -98,7 +98,7 @@ class Over25Model(ModelBase):
 
         X = X[self.feature_set].fillna(pd.Series(self.bundle.impute_means))
         Xs = self.bundle.scaler.transform(X) if self.bundle.scaler is not None else X.values
-        return self.model.predict_proba(Xs)[:, 1]
+        return np.asarray(self.model.predict_proba(Xs)[:, 1])
 
     def save(self, path: Path | None = None) -> Path:
         """Save model bundle."""
