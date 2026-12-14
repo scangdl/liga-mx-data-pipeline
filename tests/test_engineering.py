@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -159,15 +160,7 @@ def test_imp_entropy(sample_features):
     """Test implied odds entropy calculation."""
     result = add_advanced_features(sample_features)
 
-    # entropy = -sum(p * log(p))
-    expected = -(
-        result["imp_h"] * result["imp_h"].apply(lambda x: np.log(x + 1e-10))
-        + result["imp_d"] * result["imp_d"].apply(lambda x: np.log(x + 1e-10))
-        + result["imp_a"] * result["imp_a"].apply(lambda x: np.log(x + 1e-10))
-    )
-    # Use numpy for vectorized
-    import numpy as np
-
+    # entropy = -sum(p * log(p)), vectorized with numpy.
     expected = -(
         result["imp_h"] * np.log(result["imp_h"] + 1e-10)
         + result["imp_d"] * np.log(result["imp_d"] + 1e-10)

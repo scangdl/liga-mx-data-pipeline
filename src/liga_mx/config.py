@@ -71,9 +71,9 @@ class PathsConfig(BaseModel):
             "master_csv",
             "features_parquet",
         ):
-            return self.data_dir / attr
+            return self.data_dir / str(attr)
         if name in ("btts_model", "btts_model_v3", "over25_model", "model_1x2"):
-            return self.models_dir / attr
+            return self.models_dir / str(attr)
         if name in (
             "btts_jornada",
             "paper_trades_over25",
@@ -83,7 +83,7 @@ class PathsConfig(BaseModel):
             "monthly_backtest_history",
             "decay_snapshots",
         ):
-            return self.predictions_dir / attr
+            return self.predictions_dir / str(attr)
         if name in (
             "data_dir",
             "models_dir",
@@ -92,7 +92,7 @@ class PathsConfig(BaseModel):
             "cache_dir",
             "logs_dir",
         ):
-            return attr  # Already resolved to full Path in load_config
+            return Path(attr)  # Already resolved to full Path in load_config
         raise ValueError(f"Unknown path key: {name}")
 
 
@@ -151,6 +151,7 @@ class ModelConfig(BaseModel):
     train_cut_date: str
 
     btts: dict
+    benter: dict = {}
     over25: dict
     one_x_two: dict
 
@@ -197,69 +198,55 @@ class AppConfig(BaseModel):
 # Config singleton
 # ------------------------------------------------------------------
 _config: AppConfig | None = None
+_config_path: Path | None = None
 
 
 def load_config(config_path: str | Path | None = None) -> AppConfig:
-    """Load configuration from config.yaml and .env."""
-    global _config
+    """Load configuration from the selected file, independent of the cwd."""
+    global _config, _config_path
 
-    if _config is not None:
+    requested_path = Path(config_path).expanduser().resolve() if config_path is not None else None
+    if _config is not None and (requested_path is None or requested_path == _config_path):
         return _config
 
-    # Load .env first (so env vars can override config.yaml)
-    load_dotenv()
-
-    # Determine config file path
-    if config_path is None:
-        # Try project root / config.yaml, then cwd / config.yaml
-        for base in [Path.cwd(), Path(__file__).parents[3]]:
+    if requested_path is None:
+        package_root = Path(__file__).resolve().parents[2]
+        for base in (package_root, Path.cwd()):
             candidate = base / "config.yaml"
-            if candidate.exists():
-                config_path = candidate
+            if candidate.is_file():
+                requested_path = candidate.resolve()
                 break
 
-        # Also check the source directory explicitly
-        if config_path is None:
-            source_base = Path("/home/scan/liga-mx-data-pipeline")
-            candidate = source_base / "config.yaml"
-            if candidate.exists():
-                config_path = candidate
-
-    if config_path is None:
+    if requested_path is None or not requested_path.is_file():
         raise FileNotFoundError(
-            "config.yaml not found. Copy config.yaml.example or set path explicitly."
+            "config.yaml not found beside the package or set the path explicitly."
         )
 
-    with open(config_path, encoding="utf-8") as f:
-        raw = yaml.safe_load(f)
+    config_dir = requested_path.parent
+    load_dotenv(config_dir / ".env")
+    with requested_path.open(encoding="utf-8") as file:
+        raw = yaml.safe_load(file)
 
-    # Resolve paths relative to project_root
-    project_root = Path(raw["paths"]["project_root"])
+    project_root = Path(raw["paths"]["project_root"]).expanduser()
     if not project_root.is_absolute():
-        project_root = Path.cwd() / project_root
+        project_root = config_dir / project_root
+    project_root = project_root.resolve()
 
-    # Update paths with project_root
     paths_dict = raw["paths"]
     paths_dict["project_root"] = project_root
-    paths_dict["data_dir"] = project_root / paths_dict["data_dir"]
-    paths_dict["models_dir"] = project_root / paths_dict["models_dir"]
-    paths_dict["predictions_dir"] = project_root / paths_dict["predictions_dir"]
-    paths_dict["scripts_dir"] = project_root / paths_dict["scripts_dir"]
-    paths_dict["cache_dir"] = project_root / paths_dict["cache_dir"]
-    paths_dict["logs_dir"] = project_root / paths_dict["logs_dir"]
-
-    # Ensure directories exist
-    for key in [
+    for key in (
         "data_dir",
         "models_dir",
         "predictions_dir",
         "scripts_dir",
         "cache_dir",
         "logs_dir",
-    ]:
+    ):
+        paths_dict[key] = project_root / paths_dict[key]
         paths_dict[key].mkdir(parents=True, exist_ok=True)
 
     _config = AppConfig(**raw)
+    _config_path = requested_path
     return _config
 
 

@@ -13,7 +13,7 @@ from liga_mx.data.sources import fetch_odds_api
 class OddsFetcher:
     """Fetches and manages odds from multiple sources."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.cfg = get_config()
 
     def fetch_jornada_odds(self) -> pd.DataFrame:
@@ -54,8 +54,12 @@ class OddsFetcher:
         # Normalize team names
         from liga_mx.data.team_names import canon_series
 
-        hist["norm_home"] = canon_series(hist["home"].astype(str).str.strip().str.lower())
-        hist["norm_away"] = canon_series(hist["away"].astype(str).str.strip().str.lower())
+        hist["norm_home"] = canon_series(
+            hist["home"].astype(str).str.strip().str.lower()
+        ).str.lower()
+        hist["norm_away"] = canon_series(
+            hist["away"].astype(str).str.strip().str.lower()
+        ).str.lower()
         th = canon_series(pd.Series([home]))[0].lower()
         ta = canon_series(pd.Series([away]))[0].lower()
 

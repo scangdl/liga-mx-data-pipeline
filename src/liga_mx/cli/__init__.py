@@ -1,21 +1,7 @@
-"""Liga MX Pipeline - CLI module."""
+"""Liga MX CLI package.
 
-from .commands import (
-    backtest,
-    decay,
-    fetch,
-    predict,
-    trade,
-    train,
-    update,
-)
+Keep this module lazy so ``python -m liga_mx.cli.commands`` does not import the
+target module twice.
+"""
 
-__all__ = [
-    "update",
-    "predict",
-    "train",
-    "trade",
-    "decay",
-    "backtest",
-    "fetch",
-]
+__all__ = ["commands"]

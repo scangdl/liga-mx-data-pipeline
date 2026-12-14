@@ -23,7 +23,7 @@ from liga_mx.config import load_config
 class TwilioWhatsAppNotifier:
     """Cliente para enviar mensajes a WhatsApp via Twilio."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         load_config()
         self.account_sid = os.getenv("TWILIO_ACCOUNT_SID")
         self.auth_token = os.getenv("TWILIO_AUTH_TOKEN")

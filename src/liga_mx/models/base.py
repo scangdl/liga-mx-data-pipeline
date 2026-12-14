@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sklearn.preprocessing import StandardScaler
 
 from liga_mx.config import get_path
@@ -26,8 +26,19 @@ class ModelBundle(BaseModel):
     metrics: dict[str, float] = {}
     ensemble_weights: dict[str, float] | None = None
 
-    class Config:
-        arbitrary_types_allowed = True
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+
+def date_prefix_mask(pool: pd.DataFrame, target_rows: int, remaining_dates: int) -> pd.Series:
+    """Select a chronological prefix near a row target without splitting a date."""
+    dates = pd.to_datetime(pool["date"]).dt.normalize()
+    unique_dates = pd.DatetimeIndex(dates.unique()).sort_values()
+    if len(unique_dates) <= remaining_dates:
+        raise ValueError("Not enough distinct match dates for temporal partitions")
+    cumulative_rows = dates.value_counts().reindex(unique_dates).cumsum().to_numpy()
+    cut_candidates = np.arange(1, len(unique_dates) - remaining_dates + 1)
+    cut_index = cut_candidates[np.argmin(np.abs(cumulative_rows[cut_candidates - 1] - target_rows))]
+    return dates < unique_dates[cut_index]
 
 
 class ModelBase:
@@ -43,10 +54,13 @@ class ModelBase:
             train_cut=config.get("train_cut_date", "2024-07-01"),
             version=config.get("version", "v1"),
         )
+        self.model: Any = None
         self._scaler = StandardScaler()
         self._means: pd.Series | None = None
 
-    def _prepare_data(self, df: pd.DataFrame) -> tuple[pd.DataFrame, np.ndarray]:
+    def _prepare_data(
+        self, df: pd.DataFrame
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, pd.DataFrame, pd.Series]:
         """Prepare features and target from DataFrame."""
         pool = df[df[self.target].notna()].copy()
         X = pool[self.feature_set].copy()

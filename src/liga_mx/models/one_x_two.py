@@ -11,46 +11,52 @@ from xgboost import XGBClassifier
 
 from liga_mx.config import get_config, get_path
 from liga_mx.features import add_advanced_features
-from liga_mx.models.base import ModelBase, ModelBundle
+from liga_mx.models.base import ModelBase, ModelBundle, date_prefix_mask
 
 
 class OneXTwoModel(ModelBase):
     """1X2 match result prediction model (multiclass)."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         cfg = get_config()
+        model_config = dict(cfg.models.one_x_two)
+        model_config["train_cut_date"] = cfg.models.train_cut_date
         super().__init__(
             name="1x2",
             target="res_1x2",
             feature_set=cfg.features.extended_features,
-            config=cfg.models.one_x_two,
+            config=model_config,
         )
         self.target_map = {"H": 0, "D": 1, "A": 2}
         self.inv_target_map = {v: k for k, v in self.target_map.items()}
         # Force CPU training to avoid CUDA driver issues
         self._xgb_params = {"tree_method": "hist", "device": "cpu"}
 
-    def _prepare_data(self, df: pd.DataFrame) -> tuple:
+    def _prepare_data(
+        self, df: pd.DataFrame
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, pd.DataFrame, pd.Series]:
         """Override to handle multiclass target."""
         # Handle both old string format (H/D/A) and new int format (-1/0/1)
         _log(f"DEBUG: target={self.target}, df columns={list(df.columns)[:20]}...")
         _log(f"DEBUG: target in df={self.target in df.columns}")
-        _log(f"DEBUG: target dtype={df[self.target].dtype if self.target in df.columns else 'MISSING'}")
+        _log(
+            f"DEBUG: target dtype={df[self.target].dtype if self.target in df.columns else 'MISSING'}"
+        )
         _log(f"DEBUG: target notna count={df[self.target].notna().sum()}")
         _log(f"DEBUG: df.index={df.index[:5]}")
         _log(f"DEBUG: df[self.target].head()={df[self.target].head()}")
-        
+
         mask = df[self.target].notna()
         _log(f"DEBUG: mask.sum()={mask.sum()}")
         _log(f"DEBUG: mask.dtype={mask.dtype}")
         _log(f"DEBUG: mask.head()={mask.head()}")
-        
+
         pool = df[mask].copy()
-        
+
         _log(f"DEBUG: pool shape={pool.shape}")
-        
+
         # Check if target is already numeric
-        if pool[self.target].dtype in ['int64', 'int32', 'float64', 'Int64', 'Int32']:
+        if pool[self.target].dtype in ["int64", "int32", "float64", "Int64", "Int32"]:
             # Map -1/0/1 to 0/1/2 for XGBoost
             target_map_num = {-1: 2, 0: 1, 1: 0}  # A=2, D=1, H=0
             _log(f"DEBUG: mapping target with {target_map_num}")
@@ -59,7 +65,7 @@ class OneXTwoModel(ModelBase):
         else:
             # Old string format
             pool["y"] = pool[self.target].map(self.target_map)
-        
+
         # Drop any rows where mapping failed
         _log(f"DEBUG: y notna count before drop={pool['y'].notna().sum()}")
         pool = pool[pool["y"].notna()].copy()
@@ -75,23 +81,13 @@ class OneXTwoModel(ModelBase):
 
         cut = pd.Timestamp(self.bundle.train_cut)
         is_test = dates >= cut
-        _log(f"DEBUG: is_test sum={is_test.sum()}, train={ (~is_test).sum()}")
+        _log(f"DEBUG: is_test sum={is_test.sum()}, train={(~is_test).sum()}")
 
         X_train, y_train = X[~is_test], y[~is_test]
         X_test, y_test = X[is_test], y[is_test]
         _log(f"DEBUG: X_train shape={X_train.shape}, X_test shape={X_test.shape}")
 
-        self._means = X_train.mean()
-        self.bundle.impute_means = self._means.to_dict()
-        X_train = X_train.fillna(self._means)
-        X_test = X_test.fillna(self._means)
-        _log(f"DEBUG: X_train after fillna shape={X_train.shape}, NaN={X_train.isna().sum().sum()}")
-
-        X_train_s = self._scaler.fit_transform(X_train)
-        X_test_s = self._scaler.transform(X_test)
-        self.bundle.scaler = self._scaler
-
-        return (X_train_s, y_train, X_test_s, y_test, pool, is_test)
+        return (X_train, y_train, X_test, y_test, pool, is_test)
 
     def train(self, features_path: Path | None = None) -> dict[str, float]:
         """Train the 1X2 model."""
@@ -105,21 +101,43 @@ class OneXTwoModel(ModelBase):
         _log("Adding advanced features...")
         df = add_advanced_features(df)
 
-        # Prepare data
-        X_train_s, y_train, X_test_s, y_test, pool, is_test = self._prepare_data(df)
+        # Split raw development rows before learning any preprocessing statistics.
+        X_train, _, X_test, y_test, pool, is_test = self._prepare_data(df)
+        validation_size = max(10, int(len(X_train) * 0.2))
+        if len(X_train) - validation_size < 10:
+            raise ValueError("Not enough training rows for a validation split")
+        development_pool = pool.loc[~is_test]
+        fit_mask = date_prefix_mask(
+            development_pool, len(X_train) - validation_size, remaining_dates=1
+        )
+        fit_pool = development_pool.loc[fit_mask]
+        validation_pool = development_pool.loc[~fit_mask]
+        X_fit = fit_pool[self.feature_set]
+        X_validation = validation_pool[self.feature_set]
+        y_fit = fit_pool["y"].to_numpy()
+        y_validation = validation_pool["y"].to_numpy()
 
-        # Train XGBoost multiclass
+        means = X_fit.mean()
+        self._means = means
+        self.bundle.impute_means = means.to_dict()
+        X_fit = X_fit.fillna(means)
+        X_validation = X_validation.fillna(means)
+        X_test = X_test.fillna(means)
+        X_fit_s = self._scaler.fit_transform(X_fit)
+        X_validation_s = self._scaler.transform(X_validation)
+        X_test_s = self._scaler.transform(X_test)
+        self.bundle.scaler = self._scaler
+
+        # Early stopping uses validation rows, never the final test.
         _log("Training XGBoost (multiclass)...")
         xgb_params = self.config.get("xgb_params", {}).copy()
-        # early_stopping_rounds must be a constructor param in newer XGBoost
         early_stopping = xgb_params.pop("early_stopping_rounds", 40)
-        # Merge with CPU params to avoid CUDA issues
         xgb_params = {**self._xgb_params, **xgb_params}
         xgb_model = XGBClassifier(
             early_stopping_rounds=early_stopping,
             **xgb_params,
         )
-        xgb_model.fit(X_train_s, y_train, eval_set=[(X_test_s, y_test)], verbose=False)
+        xgb_model.fit(X_fit_s, y_fit, eval_set=[(X_validation_s, y_validation)], verbose=False)
 
         self.model = xgb_model
 
@@ -135,7 +153,9 @@ class OneXTwoModel(ModelBase):
         }
 
         # Per-class metrics
-        report = classification_report(y_test, pred, target_names=["H", "D", "A"], output_dict=True)
+        report = classification_report(
+            y_test, pred, target_names=["H", "D", "A"], output_dict=True, zero_division=0
+        )
         for cls in ["H", "D", "A"]:
             r = report[cls]
             results[f"{cls}_precision"] = r["precision"]

@@ -74,7 +74,7 @@ class PaperTrader:
     - SHA-256 blind test protocol support
     """
 
-    MARKETS = {
+    MARKETS: dict[str, dict[str, Any]] = {
         "over25": {"model_class": Over25Model, "target": "over25", "line": 2.5},
         "1x2": {"model_class": OneXTwoModel, "target": "res_1x2", "line": None},
     }
@@ -124,14 +124,14 @@ class PaperTrader:
         try:
             c = canon_series(pd.Series([str(name)]))[0]
             if c in self.master_teams:
-                return c
+                return str(c)
             stripped = str(c).strip().lower()
             for suf in (" fc", " uanl", " unam"):
                 if stripped.endswith(suf):
                     c2 = canon_series(pd.Series([stripped[: -len(suf)]]))[0]
                     if c2 in self.master_teams:
-                        return c2
-            return c
+                        return str(c2)
+            return str(c)
         except Exception:
             return str(name)
 
@@ -159,7 +159,7 @@ class PaperTrader:
 
     def _load_odds_complete(self) -> pd.DataFrame | None:
         """Load odds_complete_2012_2026.parquet for CLV validation.
-        
+
         Contains Pinnacle and Bet365 closing odds (h2h market) from 2012-2026.
         """
         odds_complete_path = get_path("data_dir") / "odds_complete_2012_2026.parquet"
@@ -170,18 +170,23 @@ class PaperTrader:
             df = pd.read_parquet(odds_complete_path)
             # Normalize team names
             from liga_mx.data.team_names import canon
+
             df["home_norm"] = df["home_team"].apply(canon)
             df["away_norm"] = df["away_team"].apply(canon)
             df["commence_norm"] = pd.to_datetime(df["commence_time"]).dt.normalize()
-            log.info(f"Loaded odds_complete: {len(df)} rows from {df['commence_norm'].min().date()} to {df['commence_norm'].max().date()}")
+            log.info(
+                f"Loaded odds_complete: {len(df)} rows from {df['commence_norm'].min().date()} to {df['commence_norm'].max().date()}"
+            )
             return df
         except Exception as e:
             log.warning(f"Failed to load odds_complete: {e}")
             return None
 
-    def _get_closing_odds_complete(self, home: str, away: str, d_local: pd.Timestamp) -> tuple[float | None, float | None, float | None]:
+    def _get_closing_odds_complete(
+        self, home: str, away: str, d_local: pd.Timestamp
+    ) -> tuple[float | None, float | None, float | None]:
         """Get closing odds from odds_complete_2012_2026.parquet (Pinnacle preferred, then Bet365).
-        
+
         Returns: (home_odds, draw_odds, away_odds) or (None, None, None)
         """
         if not hasattr(self, "_odds_complete") or self._odds_complete is None:
@@ -192,9 +197,7 @@ class PaperTrader:
         for off in (-1, 0, 1):
             d = d_local + pd.Timedelta(days=off)
             sub = df[
-                (df["commence_norm"] == d)
-                & (df["home_norm"] == home)
-                & (df["away_norm"] == away)
+                (df["commence_norm"] == d) & (df["home_norm"] == home) & (df["away_norm"] == away)
             ]
             if not sub.empty:
                 # Prefer Pinnacle (sharper), then Bet365
@@ -202,8 +205,16 @@ class PaperTrader:
                     book_rows = sub[sub["bookmaker"] == book]
                     if not book_rows.empty:
                         row = book_rows.iloc[0]
-                        if pd.notna(row["home_odds"]) and pd.notna(row["draw_odds"]) and pd.notna(row["away_odds"]):
-                            return float(row["home_odds"]), float(row["draw_odds"]), float(row["away_odds"])
+                        if (
+                            pd.notna(row["home_odds"])
+                            and pd.notna(row["draw_odds"])
+                            and pd.notna(row["away_odds"])
+                        ):
+                            return (
+                                float(row["home_odds"]),
+                                float(row["draw_odds"]),
+                                float(row["away_odds"]),
+                            )
         return None, None, None
 
     def _get_odds_for_fixture(
@@ -249,145 +260,46 @@ class PaperTrader:
                 return (dh, dd, da), None
         return None, None
 
-    def _fixture_features(self, home: str, away: str, d_local: pd.Timestamp) -> dict:
-        """Build feature dict for a fixture using StateBuilder."""
-        sb = StateBuilder.from_state(
-            pd.read_parquet(get_path("master_parquet")).sort_values("date"), self.state
-        )
-        # We need to process up to the fixture date to get correct state
-        # For simplicity, use the pre-built state snapshot
-        # In production, you'd reconstruct StateBuilder up to d_local
+    def _fixture_features(
+        self,
+        home: str,
+        away: str,
+        d_local: pd.Timestamp,
+        odds_1x2: tuple[float, float, float] | None = None,
+    ) -> dict:
+        """Build pre-match features with the same StateBuilder used in training."""
+        master = pd.read_parquet(get_path("master_parquet")).sort_values("date")
+        odd_h, odd_d, odd_a = odds_1x2 or (np.nan, np.nan, np.nan)
+        builder = StateBuilder.from_state(master.iloc[0:0], self.state)
+        torneo = self.state.get("current_tor_id")
+        if torneo and len(torneo) == 2:
+            anio_torneo, torneo_nombre = torneo
+        else:
+            latest = master.iloc[-1]
+            anio_torneo = latest.get("anio_torneo", d_local.year)
+            torneo_nombre = latest.get("torneo", "Apertura" if d_local.month >= 7 else "Clausura")
 
-        # Extract from state snapshot
-        elo = self.state["elo"]
-        last_match = {k: v for k, v in self.state["last_match"].items()}
-        hist = {k: list(v) for k, v in self.state["hist"].items()}
-        ewma = {k: {r: list(v) for r, v in v.items()} for k, v in self.state["ewma"].items()}
-        team_state = {
-            k: {"opp_elo": list(v["opp_elo"]), "dates": list(v["dates"])}
-            for k, v in self.state["team_state"].items()
-        }
-        tabla_torneo = {
-            k: {tk: list(tv) for tk, tv in v.items()} for k, v in self.state["tabla_torneo"].items()
-        }
-        h2h = {k: list(v) for k, v in self.state["h2h"].items()}
-        lgf_h = (
-            float(self.state["lgf_h"])
-            if isinstance(self.state["lgf_h"], (int, float))
-            else float(np.mean(self.state["lgf_h"]))
-        )
-        lgf_a = (
-            float(self.state["lgf_a"])
-            if isinstance(self.state["lgf_a"], (int, float))
-            else float(np.mean(self.state["lgf_a"]))
-        )
-        current_tor_id = self.state.get("current_tor_id")
-
-        def _form_features(team: str) -> dict:
-            h = hist.get(team, [])
-            n = len(h)
-            return {
-                "gf10": np.mean([x[0] for x in h[-10:]]) if n else np.nan,
-                "ga10": np.mean([x[1] for x in h[-10:]]) if n else np.nan,
-                "btts_rate10": np.mean([x[2] for x in h[-10:]]) if n else np.nan,
-                "ppg10": np.mean([x[3] for x in h[-10:]]) if n else np.nan,
-            }
-
-        def _lam_features(h: str, a: str) -> tuple[float, float]:
-            sh = ewma.get(h, {}).get(1)
-            sa = ewma.get(a, {}).get(0)
-            if not sh or not sa or sh[0] is None or sa[0] is None:
-                return np.nan, np.nan
-            ah, dh = sh
-            aa, da = sa
-            lam_h = (ah / lgf_h) * (da / lgf_h) * lgf_h
-            lam_a = (aa / lgf_a) * (dh / lgf_a) * lgf_a
-            return lam_h, lam_a
-
-        def _table_pos(team: str) -> tuple[float, float]:
-            th = tabla_torneo.get(team)
-            if not th or th[2] == 0:
-                return np.nan, np.nan
-            pos = 1 + sum(1 for v in tabla_torneo.values() if v[0] > th[0])
-            return float(pos), th[0] / th[2]
-
-        def _h2h_features(h: str, a: str) -> tuple[float, float, float, int]:
-            key = tuple(sorted([h, a]))
-            prev = h2h.get(key, [])
-            if not prev:
-                return np.nan, np.nan, np.nan, 0
-            h_home = h == key[0]
-            btts_vals = [x[2] for x in prev[-6:]]
-            gf_side = [x[0] if h_home else x[1] for x in prev[-6:]]
-            ga_side = [x[1] if h_home else x[0] for x in prev[-6:]]
-            return (
-                float(np.mean(btts_vals)),
-                float(np.mean(gf_side)),
-                float(np.mean(ga_side)),
-                len(prev[-6:]),
+        return builder.process_match(
+            pd.Series(
+                {
+                    "date": d_local,
+                    "home": home,
+                    "away": away,
+                    "hs": np.nan,
+                    "as_": np.nan,
+                    "res_1x2": None,
+                    "odd_h": odd_h,
+                    "odd_d": odd_d,
+                    "odd_a": odd_a,
+                    "torneo": torneo_nombre,
+                    "anio_torneo": anio_torneo,
+                }
             )
-
-        def _sos_cong(team: str, d: pd.Timestamp) -> tuple[float, int]:
-            st = team_state.get(team)
-            sos = float(np.mean(st["opp_elo"][-5:])) if st and st.get("opp_elo") else np.nan
-            cong = (
-                sum(1 for x in st["dates"][-5:] if (d - x).days <= 14)
-                if st and st.get("dates")
-                else 0
-            )
-            return sos, cong
-
-        gh = _form_features(home)
-        ga = _form_features(away)
-        lam_h, lam_a = _lam_features(home, away)
-        pos_h, ppg_h = _table_pos(home)
-        pos_a, ppg_a = _table_pos(away)
-        h2h_btts, h2h_gf, h2h_ga, h2h_n = _h2h_features(home, away)
-        sos_h, cong_h = _sos_cong(home, d_local)
-        sos_a, cong_a = _sos_cong(away, d_local)
-
-        hhome = [y for y in hist.get(home, []) if y[4] == 1][-6:]
-        aaway = [y for y in hist.get(away, []) if y[4] == 0][-6:]
-
-        return {
-            "elo_h": elo.get(home, 1500.0),
-            "elo_a": elo.get(away, 1500.0),
-            "rest_h": (d_local - last_match[home]).days if home in last_match else np.nan,
-            "rest_a": (d_local - last_match[away]).days if away in last_match else np.nan,
-            "gf10_h": gh["gf10"],
-            "ga10_h": gh["ga10"],
-            "btts_rate10_h": gh["btts_rate10"],
-            "ppg10_h": gh["ppg10"],
-            "gf10_a": ga["gf10"],
-            "ga10_a": ga["ga10"],
-            "btts_rate10_a": ga["btts_rate10"],
-            "ppg10_a": ga["ppg10"],
-            "gf_home_as_home": np.mean([x[0] for x in hhome]) if hhome else np.nan,
-            "ga_home_as_home": np.mean([x[1] for x in hhome]) if hhome else np.nan,
-            "gf_away_as_away": np.mean([x[0] for x in aaway]) if aaway else np.nan,
-            "ga_away_as_away": np.mean([x[1] for x in aaway]) if aaway else np.nan,
-            "lam_h": lam_h,
-            "lam_a": lam_a,
-            "imp_h": np.nan,
-            "imp_d": np.nan,
-            "imp_a": np.nan,
-            "pos_table_h": pos_h,
-            "pos_table_a": pos_a,
-            "ppg_table_h": ppg_h,
-            "ppg_table_a": ppg_a,
-            "h2h_btts_rate": h2h_btts,
-            "h2h_gf": h2h_gf,
-            "h2h_ga": h2h_ga,
-            "h2h_n": float(h2h_n),
-            "sos_h": sos_h,
-            "sos_a": sos_a,
-            "cong_h": float(cong_h),
-            "cong_a": float(cong_a),
-        }
+        )
 
     def place(self, market: str = "over25") -> pd.DataFrame:
         """Place bets for a market."""
-        mcfg = self.MARKETS[market]
+        self.MARKETS[market]
         log.info(f"Placing {market.upper()} bets")
 
         model = self.models.get(market)
@@ -396,13 +308,10 @@ class PaperTrader:
 
         ou_api = self._load_odds_api()
         trades_file = get_path(f"paper_trades_{market}")
-        predictions_file = get_path(f"paper_state_{market}")
+        get_path(f"paper_state_{market}")
 
         # Load existing trades
-        if trades_file.exists():
-            trades = pd.read_csv(trades_file)
-        else:
-            trades = pd.DataFrame()
+        trades = pd.read_csv(trades_file) if trades_file.exists() else pd.DataFrame()
 
         # Load fixtures
         with open(get_path("espn_fixtures")) as f:
@@ -422,8 +331,6 @@ class PaperTrader:
                 .normalize()
             )
 
-            key = (d_local, home, away)
-
             # Check if already processed
             if len(trades) > 0:
                 done = trades[
@@ -434,8 +341,14 @@ class PaperTrader:
                 if len(done) > 0:
                     continue
 
-            # Build features
-            feats = self._fixture_features(home, away, d_local)
+            # Fetch all odds before building features or running inference.
+            market_odds, line = self._get_odds_for_fixture(ou_api, fx, home, away, d_local, market)
+            odds_1x2 = market_odds
+            if market != "1x2":
+                odds_1x2, _ = self._get_odds_for_fixture(ou_api, fx, home, away, d_local, "1x2")
+
+            # Build features with the actual h2h market prices.
+            feats = self._fixture_features(home, away, d_local, odds_1x2)
             feats["elo_diff"] = feats["elo_h"] - feats["elo_a"]
             feats["rest_diff"] = feats["rest_h"] - feats["rest_a"]
 
@@ -449,16 +362,22 @@ class PaperTrader:
             FEATS = model.bundle.features
             means = pd.Series(model.bundle.impute_means)
             Xf = Xf[FEATS].fillna(means)
-            Xs = model.bundle.scaler.transform(Xf) if model.bundle.scaler is not None else Xf.values
+            model.bundle.scaler.transform(Xf) if model.bundle.scaler is not None else Xf.values
 
             # Predict
             if market == "over25":
                 p_model = float(model.predict_proba(Xf)[0])
-                dec, line = self._get_odds_for_fixture(ou_api, fx, home, away, d_local, market)
+                dec = market_odds
                 if dec is None or not line or float(line) != 2.5:
                     rows.append(
                         self._make_row(
-                            d_local, home, away, p_model, None, None, 0.0, "NO_BET", market
+                            d_local,
+                            home,
+                            away,
+                            p_model=p_model,
+                            stake=0.0,
+                            status="NO_BET",
+                            market=market,
                         )
                     )
                     continue
@@ -470,7 +389,7 @@ class PaperTrader:
 
             elif market == "1x2":
                 p = model.predict_proba(Xf)[0]  # [p_H, p_D, p_A]
-                odds_tuple, _ = self._get_odds_for_fixture(ou_api, fx, home, away, d_local, market)
+                odds_tuple = market_odds
                 if odds_tuple is None:
                     rows.append(
                         self._make_row(
@@ -498,7 +417,7 @@ class PaperTrader:
                 p_mkt_H, p_mkt_D, p_mkt_A = ih / s, idd / s, ia / s
 
                 edges = {"H": p[0] - p_mkt_H, "D": p[1] - p_mkt_D, "A": p[2] - p_mkt_A}
-                best_outcome = max(edges, key=edges.get)
+                best_outcome = max(edges, key=lambda k: edges[k])
                 best_edge = edges[best_outcome]
                 best_odds = {"H": h_odd, "D": d_odd, "A": a_odd}[best_outcome]
                 p_model_best = p[{"H": 0, "D": 1, "A": 2}[best_outcome]]
@@ -574,7 +493,7 @@ class PaperTrader:
 
     def settle(self, market: str = "over25") -> pd.DataFrame:
         """Settle open bets for a market."""
-        mcfg = self.MARKETS[market]
+        self.MARKETS[market]
         log.info(f"Settling {market.upper()} bets")
 
         trades_file = get_path(f"paper_trades_{market}")
@@ -585,13 +504,17 @@ class PaperTrader:
         # Update master with latest results
         from liga_mx.data.sources import download_football_data
 
+        fresh: pd.DataFrame | None = None
         try:
-            download_football_data()
+            fresh = download_football_data()
         except Exception as e:
             log.warning(f"Update failed, using current master: {e}")
 
         master = pd.read_parquet(get_path("master_parquet"))
+        if fresh is not None and not fresh.empty:
+            master = pd.concat([master, fresh], ignore_index=True)
         master["key_date"] = pd.to_datetime(master["date"]).dt.normalize()
+        master = master.drop_duplicates(subset=["key_date", "home", "away"], keep="last")
 
         # Build keymap with ±1 day tolerance
         keymap = {}
@@ -632,36 +555,63 @@ class PaperTrader:
                 hist = pd.read_csv(hist_path)
                 hist["fetched_at"] = pd.to_datetime(hist["fetched_at"], format="mixed", utc=True)
                 hist["commence"] = pd.to_datetime(hist["commence"], utc=True)
+                hist["commence_local"] = (
+                    hist["commence"]
+                    .dt.tz_convert("America/Mexico_City")
+                    .dt.tz_localize(None)
+                    .dt.normalize()
+                )
                 from liga_mx.data.team_names import canon_series
 
                 hist["norm_home"] = canon_series(hist["home"].astype(str).str.strip().str.lower())
                 hist["norm_away"] = canon_series(hist["away"].astype(str).str.strip().str.lower())
             except Exception as e:
+                hist = None
                 log.warning(f"Odds history unreadable: {e}")
+
+        def _complete_closing_line(trade_row: pd.Series) -> dict[str, float] | None:
+            if market != "1x2":
+                return None
+            h, d, a = self._get_closing_odds_complete(
+                trade_row["home"], trade_row["away"], pd.Timestamp(trade_row["date"])
+            )
+            if h is None or d is None or a is None:
+                return None
+            if pd.isna(h) or pd.isna(d) or pd.isna(a):
+                return None
+            return {"H": float(h), "D": float(d), "A": float(a)}
 
         def _closing_line(trade_row: pd.Series) -> Any:
             if hist is None:
-                return None
+                return _complete_closing_line(trade_row)
             th = trade_row["home"]
             ta = trade_row["away"]
-            sub = hist[(hist["norm_home"] == th) & (hist["norm_away"] == ta)]
+            trade_date = pd.Timestamp(trade_row["date"]).normalize()
+            sub = hist[
+                (hist["norm_home"] == th)
+                & (hist["norm_away"] == ta)
+                & ((hist["commence_local"] - trade_date).abs() <= pd.Timedelta(days=1))
+            ]
             if sub.empty:
-                return None
-            kickoff = sub["commence"].max()
-            pre = sub[sub["fetched_at"] < kickoff].sort_values("fetched_at")
+                return _complete_closing_line(trade_row)
+            pre = sub[sub["fetched_at"] < sub["commence"]].sort_values("fetched_at")
             if pre.empty:
-                pre = sub.sort_values("fetched_at")
-            if pre.empty:
-                return None
+                return _complete_closing_line(trade_row)
 
             if market == "over25":
                 return float(pre["over25_med"].iloc[-1])
             elif market == "1x2":
-                return {
-                    "H": float(pre["h2h_h_med"].iloc[-1]),
-                    "D": float(pre["h2h_d_med"].iloc[-1]),
-                    "A": float(pre["h2h_a_med"].iloc[-1]),
-                }
+                try:
+                    closing = {
+                        "H": float(pre["h2h_h_med"].iloc[-1]),
+                        "D": float(pre["h2h_d_med"].iloc[-1]),
+                        "A": float(pre["h2h_a_med"].iloc[-1]),
+                    }
+                except (KeyError, TypeError, ValueError):
+                    return _complete_closing_line(trade_row)
+                if not all(np.isfinite(v) and v > 0 for v in closing.values()):
+                    return _complete_closing_line(trade_row)
+                return closing
             return None
 
         settled = 0

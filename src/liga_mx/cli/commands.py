@@ -4,22 +4,25 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pandas as pd
 import typer
 from rich.console import Console
 
-from liga_mx.config import get_config, load_config
+from liga_mx.config import get_config, get_path, load_config
 from liga_mx.data.master import build_master
 from liga_mx.data.sources import download_football_data, fetch_espn_fixtures, fetch_odds_api
 from liga_mx.features import build_features_master, build_state_for_inference
 from liga_mx.models import BTTSModel, OneXTwoModel, Over25Model
 from liga_mx.monitoring import DecayDetector, MonthlyBacktest
+from liga_mx.prediction import predict_fixtures
+from liga_mx.sealing import seal_predictions
 from liga_mx.trading import PaperTrader
 
 app = typer.Typer(help="Liga MX Pipeline — Data, Models, Trading, Monitoring")
 console = Console()
 
 
-def _setup_config(config_file: Path | None = None):
+def _setup_config(config_file: Path | None = None) -> None:
     """Load config, optionally from custom path."""
     if config_file:
         load_config(config_file)
@@ -31,7 +34,7 @@ def _setup_config(config_file: Path | None = None):
 def update(
     config: Path = typer.Option(None, "--config", "-c", help="Custom config.yaml path"),
     force: bool = typer.Option(False, "--force", "-f", help="Force rebuild master"),
-):
+) -> None:
     """Update master data and regenerate features + models."""
     _setup_config(config)
     console.print("[bold blue]=== Liga MX Pipeline Update ===[/bold blue]")
@@ -68,31 +71,81 @@ def predict(
     config: Path = typer.Option(None, "--config", "-c", help="Custom config.yaml path"),
     market: str = typer.Option("btts", "--market", "-m", help="Market: btts, over25, 1x2"),
     output: Path = typer.Option(None, "--output", "-o", help="Output CSV path"),
-):
-    """Generate predictions for upcoming fixtures."""
+) -> pd.DataFrame:
+    """Generate predictions for upcoming fixtures and write a non-empty CSV."""
     _setup_config(config)
     console.print(f"[bold blue]=== Predicting {market.upper()} ===[/bold blue]")
 
-    if market == "btts":
-        model = BTTSModel.load(get_config().paths.models_dir / "btts_model_v3.pkl")
-    elif market == "over25":
-        model = Over25Model.load(get_config().paths.models_dir / "over25_model.pkl")
-    elif market == "1x2":
-        model = OneXTwoModel.load(get_config().paths.models_dir / "model_1x2.pkl")
-    else:
+    model_loaders = {
+        "btts": (BTTSModel, "btts_model_v3"),
+        "over25": (Over25Model, "over25_model"),
+        "1x2": (OneXTwoModel, "model_1x2"),
+    }
+    if market not in model_loaders:
         console.print(f"[red]Unknown market: {market}[/red]")
         raise typer.Exit(1)
 
-    # Build inference state
-    state = build_state_for_inference(get_config().paths.data_dir / "liga_mx_master.parquet")
-
-    # Load fixtures
-    from liga_mx.data.sources import fetch_espn_fixtures
-
+    model_class, path_key = model_loaders[market]
+    model = model_class.load(get_path(path_key))
+    state = build_state_for_inference(get_path("master_parquet"))
+    master = pd.read_parquet(get_path("master_parquet"))
     fixtures = fetch_espn_fixtures()
+    odds_path = get_path("odds_api_jornada")
+    odds_frame = pd.read_csv(odds_path) if odds_path.exists() else None
+    predictions = predict_fixtures(market, fixtures, model, state, master, odds_frame=odds_frame)
+    if predictions.empty:
+        console.print("[red]No upcoming fixtures available; no file written[/red]")
+        raise typer.Exit(1)
 
-    # TODO: Implement prediction logic per market
-    console.print("[yellow]Prediction CLI not fully implemented yet[/yellow]")
+    if output is None:
+        filename = "btts_jornada.csv" if market == "btts" else f"{market}_jornada.csv"
+        output = get_path("predictions_dir") / filename
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+
+    market_columns = {
+        "btts": ["p_btts", "fair_odds", "p_btts_poisson"],
+        "over25": ["p_over25", "fair_odds"],
+        "1x2": [
+            "p_H",
+            "p_D",
+            "p_A",
+            "prediction",
+            "fair_odds_H",
+            "fair_odds_D",
+            "fair_odds_A",
+        ],
+    }
+    preferred = [
+        "fixture_id",
+        "date",
+        "home",
+        "away",
+        "odd_h",
+        "odd_d",
+        "odd_a",
+        *market_columns[market],
+        "elo_h",
+        "elo_a",
+        "rest_h",
+        "rest_a",
+        "lam_h",
+        "lam_a",
+    ]
+    columns = [column for column in preferred if column in predictions.columns]
+    predictions[columns].to_csv(output, index=False, encoding="utf-8-sig")
+    seal = seal_predictions(
+        output,
+        market=market,
+        model_version=str(getattr(getattr(model, "bundle", None), "version", "unknown")),
+        model_train_cut=str(getattr(getattr(model, "bundle", None), "train_cut", "")),
+    )
+    console.print(f"[green]✓ Saved {len(predictions)} predictions to {output}[/green]")
+    console.print(
+        f"[green]✓ Sealed SHA-256 {seal['sha256'][:16]}… | "
+        f"archive: predictions/sealed/{market}/{seal['archive_prediction_file']}[/green]"
+    )
+    return predictions
 
 
 @app.command()
@@ -102,7 +155,7 @@ def train(
         "btts", "--model", "-m", help="Model to train: btts, over25, 1x2, all"
     ),
     features_path: Path = typer.Option(None, "--features", "-f", help="Features parquet path"),
-):
+) -> None:
     """Train models."""
     _setup_config(config)
     console.print(f"[bold blue]=== Training {model.upper()} ===[/bold blue]")
@@ -136,7 +189,7 @@ def trade(
     config: Path = typer.Option(None, "--config", "-c", help="Custom config.yaml path"),
     action: str = typer.Argument(..., help="Action: place, settle, place_all, settle_all"),
     market: str = typer.Option("over25", "--market", "-m", help="Market: over25, 1x2, all"),
-):
+) -> None:
     """Paper trading: place or settle bets."""
     _setup_config(config)
     console.print(f"[bold blue]=== Paper Trading: {action} {market} ===[/bold blue]")
@@ -165,7 +218,7 @@ def trade(
 @app.command()
 def decay(
     config: Path = typer.Option(None, "--config", "-c", help="Custom config.yaml path"),
-):
+) -> None:
     """Run weekly decay detection."""
     _setup_config(config)
     console.print("[bold blue]=== Decay Detection ===[/bold blue]")
@@ -184,7 +237,7 @@ def decay(
 @app.command()
 def backtest(
     config: Path = typer.Option(None, "--config", "-c", help="Custom config.yaml path"),
-):
+) -> None:
     """Run monthly backtest."""
     _setup_config(config)
     console.print("[bold blue]=== Monthly Backtest ===[/bold blue]")
@@ -208,7 +261,7 @@ def backtest(
 def fetch(
     config: Path = typer.Option(None, "--config", "-c", help="Custom config.yaml path"),
     source: str = typer.Argument(..., help="Source: football-data, espn, odds-api, all"),
-):
+) -> None:
     """Fetch data from external sources."""
     _setup_config(config)
     console.print(f"[bold blue]=== Fetching {source} ===[/bold blue]")
@@ -227,7 +280,7 @@ def fetch(
             fetch_odds_api()
         except Exception as e:
             console.print(f"[red]Odds API failed: {e}[/red]")
-            raise typer.Exit(1)
+            raise typer.Exit(1) from e
 
     console.print("\n[green]✓ Fetch complete![/green]")
 
@@ -235,7 +288,7 @@ def fetch(
 @app.command()
 def init(
     config: Path = typer.Option(None, "--config", "-c", help="Custom config.yaml path"),
-):
+) -> None:
     """Initialize project: create directories, download initial data."""
     _setup_config(config)
     console.print("[bold blue]=== Initializing Liga MX Pipeline ===[/bold blue]")

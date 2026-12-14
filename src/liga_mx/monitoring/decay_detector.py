@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pickle
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -13,6 +12,7 @@ from sklearn.metrics import brier_score_loss, roc_auc_score
 
 from liga_mx.config import get_config, get_path
 from liga_mx.features import add_advanced_features
+from liga_mx.models import BTTSModel
 from liga_mx.notifications.twilio_whatsapp import get_twilio_notifier
 
 log = structlog.get_logger(__name__)
@@ -32,7 +32,7 @@ class DecayDetector:
     - BTTS rate shift > 10% (data drift)
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.cfg = get_config().monitoring.decay_detector
 
     def _send_telegram_alert(self, message: str, parse_mode: str | None = "HTML") -> bool:
@@ -64,34 +64,13 @@ class DecayDetector:
         log.info(f"DECAY DETECTOR — {datetime.now().strftime('%Y-%m-%d')}")
         log.info("=" * 60)
 
-        # Load model
+        # Use the exact production inference path, including Benter and Platt.
         model_path = get_path("btts_model_v3")
         if not model_path.exists():
             model_path = get_path("btts_model")
-
-        with open(model_path, "rb") as f:
-            bundle = pickle.load(f)
-
-        version = bundle.get("version", "v2")
-        if version == "v3_improved" or "ensemble_weights" in bundle:
-            # Load full ensemble
-            xgb_model = bundle["xgb_model"]
-            lr_model = bundle.get("lr_model")
-            lgb_model = bundle.get("lgb_model")
-            ensemble_weights = bundle["ensemble_weights"]
-            scaler = bundle["scaler"]
-            FEATS = bundle["features"]
-            means = pd.Series(bundle["impute_means"])
-            platt = bundle.get("platt_calibration")  # Optional Platt calibration
-            log.info(f"Model: {version} (ensemble: {ensemble_weights})")
-            use_ensemble = True
-        else:
-            model = bundle["model"]
-            scaler = bundle["scaler"]
-            FEATS = bundle["features"]
-            means = pd.Series(bundle["impute_means"])
-            log.info(f"Model: {version}")
-            use_ensemble = False
+        model = BTTSModel.load(model_path)
+        version = model.bundle.version
+        log.info(f"Model: {version} (production ensemble inference)")
 
         # Load features
         df = (
@@ -119,28 +98,9 @@ class DecayDetector:
             log.warning("Insufficient data for decay evaluation")
             return {"status": "insufficient_data"}
 
-        # Predict
-        X = test_df[FEATS].fillna(means)
+        # Predict through the same method used by the CLI and monthly backtest.
         y = test_df["btts"].astype(int).values
-        Xs = scaler.transform(X) if scaler is not None else X.values
-
-        if use_ensemble:
-            # Ensemble prediction
-            p_xgb = xgb_model.predict_proba(Xs)[:, 1]
-            p_lr = lr_model.predict_proba(Xs)[:, 1] if lr_model is not None else None
-            p_lgb = lgb_model.predict_proba(Xs)[:, 1] if lgb_model is not None else None
-
-            p = ensemble_weights["xgb"] * p_xgb
-            if p_lr is not None and "lr" in ensemble_weights:
-                p += ensemble_weights["lr"] * p_lr
-            if p_lgb is not None and "lgb" in ensemble_weights:
-                p += ensemble_weights["lgb"] * p_lgb
-
-            # Apply Platt calibration if available
-            if platt is not None:
-                p = platt.predict_proba(p.reshape(-1, 1))[:, 1]
-        else:
-            p = model.predict_proba(Xs)[:, 1]
+        p = model.predict_proba(test_df)
 
         # Metrics
         brier = brier_score_loss(y, p)

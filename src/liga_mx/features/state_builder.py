@@ -53,7 +53,9 @@ def _load_xg_seasonal() -> pd.DataFrame:
     xg_path = get_path("data_dir") / "footystats_xg_2023_2025.csv"
     if not xg_path.exists():
         _log(f"xG data not found at {xg_path}, using empty DataFrame")
-        _XG_DF = pd.DataFrame(columns=["season", "team", "xG_pg", "xGA_pg", "xGD_pg", "GF_pg", "GA_pg"])
+        _XG_DF = pd.DataFrame(
+            columns=["season", "team", "xG_pg", "xGA_pg", "xGD_pg", "GF_pg", "GA_pg"]
+        )
         return _XG_DF
 
     df = pd.read_csv(xg_path)
@@ -63,14 +65,20 @@ def _load_xg_seasonal() -> pd.DataFrame:
     df["team_norm"] = df["team"].apply(canon)
 
     # Aggregate by season and team (in case of duplicates)
-    df = df.groupby(["season", "team_norm"]).agg({
-        "xG": "mean",
-        "xGA": "mean",
-        "xGD": "mean",
-        "GF": "mean",
-        "GA": "mean",
-        "mp": "mean",
-    }).reset_index()
+    df = (
+        df.groupby(["season", "team_norm"])
+        .agg(
+            {
+                "xG": "mean",
+                "xGA": "mean",
+                "xGD": "mean",
+                "GF": "mean",
+                "GA": "mean",
+                "mp": "mean",
+            }
+        )
+        .reset_index()
+    )
 
     # Per-game rates
     df["xG_pg"] = df["xG"]
@@ -89,7 +97,7 @@ def _get_xg_features(season: str | int, team: str) -> tuple[float, float, float,
     Returns: (xG_pg, xGA_pg, xGD_pg, GF_pg, GA_pg)"""
     xg_df = _load_xg_seasonal()
     if xg_df.empty:
-        return np.nan, np.nan, np.nan, np.nan, np.nan
+        return float(np.nan), np.nan, np.nan, np.nan, np.nan
 
     # Normalize season format (e.g., "2023" -> "2023", "2023/2024" -> "2023")
     season_str = str(season)
@@ -106,10 +114,16 @@ def _get_xg_features(season: str | int, team: str) -> tuple[float, float, float,
                     break
 
     if row.empty:
-        return np.nan, np.nan, np.nan, np.nan, np.nan
+        return float(np.nan), np.nan, np.nan, np.nan, np.nan
 
     r = row.iloc[0]
-    return float(r["xG_pg"]), float(r["xGA_pg"]), float(r["xGD_pg"]), float(r["GF_pg"]), float(r["GA_pg"])
+    return (
+        float(r["xG_pg"]),
+        float(r["xGA_pg"]),
+        float(r["xGD_pg"]),
+        float(r["GF_pg"]),
+        float(r["GA_pg"]),
+    )
 
 
 # ------------------------------------------------------------------
@@ -133,7 +147,7 @@ def _pick_odds(row: pd.Series, prefs: list[str]) -> float:
     for c in prefs:
         if c in row.index and pd.notna(row[c]):
             return float(row[c])
-    return np.nan
+    return float(np.nan)
 
 
 def _normalize_1x2(odd_h: float, odd_d: float, odd_a: float) -> tuple[float, float, float]:
@@ -163,7 +177,7 @@ class StateBuilder:
         self.hist: dict[str, list[tuple]] = {}  # team -> [(gf, ga, btts, pts, role)]
         self.ewma: dict[str, dict[int, list[float | None]]] = {}  # team -> {role: [atk, def]}
         self.team_state: dict[str, dict[str, list]] = {}  # team -> {opp_elo: [], dates: []}
-        self.tabla_torneo: dict[tuple, dict[str, list]] = {}  # tor_id -> {team: [pts, gf, ga]}
+        self.tabla_torneo: dict[tuple, dict[str, list]] = {}  # tor_id -> {team: [pts, gf, ga, mp]}
         self.h2h: dict[tuple, list] = {}  # (teamA, teamB) -> [(gf_A, ga_A, btts, date)]
         self.lgf_home: list[float] = []
         self.lgf_away: list[float] = []
@@ -202,7 +216,7 @@ class StateBuilder:
 
     def _ewma_get(self, team: str, role: int) -> tuple[float | None, float | None]:
         st = self.ewma.get(team, {}).get(role)
-        if not st or st[0] is None:
+        if not st or st[0] is None or st[1] is None:
             return None, None
         return float(st[0]), float(st[1])
 
@@ -210,8 +224,8 @@ class StateBuilder:
         st = self.team_state.get(team)
         if st and st.get("opp_elo"):
             vals = [v for v in st["opp_elo"][-5:] if pd.notna(v)]
-            return float(np.mean(vals)) if vals else np.nan
-        return np.nan
+            return float(np.mean(vals)) if vals else float(np.nan)
+        return float(np.nan)
 
     def _congestion(self, team: str, d: pd.Timestamp) -> int:
         st = self.team_state.get(team)
@@ -222,10 +236,10 @@ class StateBuilder:
     def _lam_features(self, home: str, away: str) -> tuple[float, float]:
         sh = self._ewma_get(home, 1)
         sa = self._ewma_get(away, 0)
-        if not sh or not sa or sh[0] is None or sa[0] is None:
-            return np.nan, np.nan
-        ah, dh = sh
-        aa, da = sa
+        if not sh or not sa or sh[0] is None or sa[0] is None or sh[1] is None or sa[1] is None:
+            return float(np.nan), np.nan
+        ah, dh = float(sh[0]), float(sh[1])
+        aa, da = float(sa[0]), float(sa[1])
         lgf_h = float(np.mean(self.lgf_home[-LGF_WINDOW:])) if self.lgf_home else 1.4
         lgf_a = float(np.mean(self.lgf_away[-LGF_WINDOW:])) if self.lgf_away else 1.15
         lam_h = (ah / lgf_h) * (da / lgf_h) * lgf_h
@@ -234,18 +248,21 @@ class StateBuilder:
 
     def _table_pos(self, tor_id: tuple, team: str) -> tuple[float, float]:
         tabla = self.tabla_torneo.get(tor_id, {})
-        th = tabla.get(team, [0, 0, 0])
-        if th[2] == 0:
-            return np.nan, np.nan
+        th = tabla.get(team, [0, 0, 0, 0])
+        # Legacy snapshots have only [pts, gf, ga]; retain their old PPG
+        # interpretation rather than failing while a new state is rebuilt.
+        matches_played = th[3] if len(th) > 3 else th[2]
+        if matches_played == 0:
+            return float(np.nan), np.nan
         pos = 1 + sum(1 for v in tabla.values() if v[0] > th[0])
-        ppg = th[0] / max(1, th[2])
+        ppg = th[0] / max(1, matches_played)
         return float(pos), ppg
 
     def _h2h_features(self, home: str, away: str) -> tuple[float, float, float, int]:
         key = tuple(sorted([home, away]))
         prev = self.h2h.get(key, [])
         if not prev:
-            return np.nan, np.nan, np.nan, 0
+            return float(np.nan), np.nan, np.nan, 0
         h_home = home == key[0]
         btts_vals = [x[2] for x in prev[-6:]]
         gf_side = [x[0] if h_home else x[1] for x in prev[-6:]]
@@ -428,14 +445,21 @@ class StateBuilder:
                 self.tabla_torneo[tor_id] = {}
                 self._current_tor_id = tor_id
             tabla = self.tabla_torneo[tor_id]
-            th = tabla.get(h, [0, 0, 0])
-            ta = tabla.get(a, [0, 0, 0])
+            th = tabla.get(h, [0, 0, 0, 0])
+            ta = tabla.get(a, [0, 0, 0, 0])
+            for stats in (th, ta):
+                if len(stats) == 3:
+                    # Legacy snapshots cannot recover exact appearances; use
+                    # the denominator previously used for PPG as the estimate.
+                    stats.append(stats[2])
             th[0] += pts_h
             th[1] += hs_f
             th[2] += as_f
+            th[3] += 1
             ta[0] += pts_a
             ta[1] += as_f
             ta[2] += hs_f
+            ta[3] += 1
             tabla[h] = th
             tabla[a] = ta
 
@@ -446,13 +470,13 @@ class StateBuilder:
             self.h2h.setdefault(key, []).append((k0_gf, k1_gf, btts_val, row["date"]))
 
             # Team state for SOS/congestion
-            for team, gf, ga, pts, opp_elo in [
+            for team, _gf, _ga, _pts, opp_elo in [
                 (h, hs_f, as_f, pts_h, ea),
                 (a, as_f, hs_f, pts_a, eh),
             ]:
-                st = self.team_state.setdefault(team, {"opp_elo": [], "dates": []})
-                st["opp_elo"].append(opp_elo if pd.notna(opp_elo) else np.nan)
-                st["dates"].append(d)
+                team_st = self.team_state.setdefault(team, {"opp_elo": [], "dates": []})
+                team_st["opp_elo"].append(opp_elo if pd.notna(opp_elo) else np.nan)
+                team_st["dates"].append(d)
 
         return feats
 
@@ -471,7 +495,7 @@ class StateBuilder:
         lgf_a = float(np.mean(self.lgf_away[-LGF_WINDOW:])) if self.lgf_away else 1.15
         return {
             "elo": self.elo.copy(),
-            "last_match": {k: v for k, v in self.last_match.items()},
+            "last_match": dict(self.last_match.items()),
             "hist": {k: list(v) for k, v in self.hist.items()},
             "ewma": {k: {r: list(v) for r, v in v.items()} for k, v in self.ewma.items()},
             "team_state": {
@@ -526,13 +550,13 @@ def build_features_master(master_path: Path) -> pd.DataFrame:
     master = pd.read_parquet(master_path).sort_values("date").reset_index(drop=True)
 
     # Compute implied odds from raw odds (pick best available)
-    def _pick_odds(row, prefs):
+    def _pick_odds(row: pd.Series, prefs: list[str]) -> float:
         for c in prefs:
             if c in row.index and pd.notna(row[c]):
-                return row[c]
-        return np.nan
+                return float(row[c])
+        return float(np.nan)
 
-    def _normalize_1x2(odd_h, odd_d, odd_a):
+    def _normalize_1x2(odd_h: float, odd_d: float, odd_a: float) -> tuple[float, float, float]:
         ih, idd, ia = 1 / odd_h, 1 / odd_d, 1 / odd_a
         s = ih + idd + ia
         return ih / s, idd / s, ia / s
@@ -572,8 +596,8 @@ def build_state_for_inference(master_path: Path) -> dict:
 def poisson_btts_prob(lam_h: float, lam_a: float) -> float:
     """P(BTTS) under independent Poisson."""
     if pd.isna(lam_h) or pd.isna(lam_a):
-        return np.nan
-    return (1 - poisson.pmf(0, lam_h)) * (1 - poisson.pmf(0, lam_a))
+        return float(np.nan)
+    return float((1 - poisson.pmf(0, lam_h)) * (1 - poisson.pmf(0, lam_a)))
 
 
 __all__ = [

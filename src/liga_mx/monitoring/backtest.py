@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pickle
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -13,6 +12,7 @@ from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
 
 from liga_mx.config import get_config, get_path
 from liga_mx.features import add_advanced_features
+from liga_mx.models import BTTSModel
 
 log = structlog.get_logger(__name__)
 
@@ -26,7 +26,7 @@ class MonthlyBacktest:
     Compares vs historical baseline and alerts on degradation.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.cfg = get_config().monitoring.monthly_backtest
 
     def run(self) -> dict[str, Any]:
@@ -35,27 +35,13 @@ class MonthlyBacktest:
         log.info(f"MONTHLY BACKTEST — {datetime.now().strftime('%Y-%m-%d')}")
         log.info("=" * 60)
 
-        # Load model
+        # Use the exact production inference path, including Benter and Platt.
         model_path = get_path("btts_model_v3")
         if not model_path.exists():
             model_path = get_path("btts_model")
-
-        with open(model_path, "rb") as f:
-            bundle = pickle.load(f)
-
-        version = bundle.get("version", "v2")
-        if version == "v3_improved" or "ensemble_weights" in bundle:
-            model = bundle["xgb_model"]
-            scaler = bundle["scaler"]
-            FEATS = bundle["features"]
-            means = pd.Series(bundle["impute_means"])
-            log.info(f"Model: {version} (ensemble)")
-        else:
-            model = bundle["model"]
-            scaler = bundle["scaler"]
-            FEATS = bundle["features"]
-            means = pd.Series(bundle["impute_means"])
-            log.info(f"Model: {version}")
+        model = BTTSModel.load(model_path)
+        version = model.bundle.version
+        log.info(f"Model: {version} (production ensemble inference)")
 
         # Load features
         df = (
@@ -81,13 +67,9 @@ class MonthlyBacktest:
             log.warning("Insufficient data for backtest")
             return {"status": "insufficient_data"}
 
-        # Prepare features
-        X = test_df[FEATS].fillna(means)
+        # Predict through the same method used by the CLI.
         y = test_df["btts"].astype(int).values
-        Xs = scaler.transform(X) if scaler is not None else X.values
-
-        # Predict
-        p = model.predict_proba(Xs)[:, 1]
+        p = model.predict_proba(test_df)
 
         # Metrics
         brier = brier_score_loss(y, p)

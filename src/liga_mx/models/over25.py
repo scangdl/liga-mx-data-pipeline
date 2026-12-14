@@ -17,13 +17,15 @@ from liga_mx.models.base import ModelBase, ModelBundle
 class Over25Model(ModelBase):
     """Over 2.5 goals prediction model."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         cfg = get_config()
+        model_config = dict(cfg.models.over25)
+        model_config["train_cut_date"] = cfg.models.train_cut_date
         super().__init__(
             name="over25",
             target="over25",
             feature_set=cfg.features.extended_features,
-            config=cfg.models.over25,
+            config=model_config,
         )
         # Force CPU training to avoid CUDA driver issues
         self._xgb_params = {"tree_method": "hist", "device": "cpu"}
@@ -51,7 +53,7 @@ class Over25Model(ModelBase):
         xgb_model = XGBClassifier(
             **xgb_params,
         )
-        xgb_model.fit(X_train_s, y_train, eval_set=[(X_test_s, y_test)], verbose=False)
+        xgb_model.fit(X_train_s, y_train, verbose=False)
 
         self.model = xgb_model
 

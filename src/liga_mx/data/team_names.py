@@ -24,30 +24,24 @@ ALIASES: dict[str, str] = {
     "america": "America",
     "club america": "America",
     "club america club america": "America",
-
     # Atlas
     "atlas": "Atlas",
     "csyd atlas de guadalajara": "Atlas",
-
     # Atletico San Luis
     "atletico san luis": "Atletico San Luis",
     "atletico de san luis": "Atletico San Luis",
     "atl san luis": "Atletico San Luis",
-
     # Chivas / Guadalajara
     "guadalajara": "Chivas",
     "cd guadalajara": "Chivas",
     "guadalajara chivas": "Chivas",
-
     # Cruz Azul
     "cruz azul": "Cruz Azul",
     "cruz azul fc": "Cruz Azul",
     "cf cruz azul": "Cruz Azul",
-
     # León
     "leon": "Leon",
     "club leon": "Leon",
-
     # Mazatlán FC (antes Monarcas Morelia)
     "mazatlan fc": "Mazatlan FC",
     "mazatlan": "Mazatlan FC",
@@ -55,122 +49,91 @@ ALIASES: dict[str, str] = {
     "monarcas morelia": "Mazatlan FC",
     "club atletico morelia": "Mazatlan FC",
     "morelia": "Mazatlan FC",
-
     # Monterrey
     "monterrey": "Monterrey",
     "cf monterrey": "Monterrey",
-
     # Necaxa
     "necaxa": "Necaxa",
     "club necaxa": "Necaxa",
-
     # Pachuca
     "pachuca": "Pachuca",
     "cf pachuca": "Pachuca",
-
     # Puebla
     "puebla": "Puebla",
     "puebla fc": "Puebla",
-
     # Querétaro
     "queretaro": "Queretaro",
     "queretaro fc": "Queretaro",
-
     # San Luis (histórico, antes de 2017)
     "san luis": "San Luis",
     "real san luis": "San Luis",
-
     # Santos Laguna
     "santos laguna": "Santos Laguna",
     "santos": "Santos Laguna",
     "club santos laguna": "Santos Laguna",
-
     # Tigres UANL
     "tigres": "Tigres UANL",
     "tigres uanl": "Tigres UANL",
     "u a n l tigres": "Tigres UANL",
     "uanl": "Tigres UANL",
-
     # Tijuana
     "tijuana": "Tijuana",
     "club tijuana": "Tijuana",
     "club tijuana xoloitzcuintles de caliente": "Tijuana",
     "xolos": "Tijuana",
-
     # Toluca
     "toluca": "Toluca",
     "deportivo toluca fc": "Toluca",
-
     # Pumas UNAM
     "pumas": "Pumas UNAM",
     "pumas unam": "Pumas UNAM",
     "unam pumas": "Pumas UNAM",
     "u n a m pumas": "Pumas UNAM",
     "club universidad nacional": "Pumas UNAM",
-
     # FC Juárez
     "fc juarez": "FC Juarez",
     "juarez": "FC Juarez",
-
     # Equipos desaparecidos / descendidos (importante para histórico 2012-2019)
     "veracruz": "Veracruz",  # Desafiliado 2019
     "chivas veracruz": "Veracruz",
     "tiburones rojos": "Veracruz",
-
     "chiapas": "Chiapas",  # Desafiliado 2017
     "cafetaleros de chiapas": "Chiapas",
     "jaguares de chiapas": "Chiapas",
-
     "lobos buap": "Lobos BUAP",  # Descendido 2019
     "lobos": "Lobos BUAP",
-
     "atlante": "Atlante",  # No en 1ra desde 2014
     "atlante fc": "Atlante",
     "potros de hierro": "Atlante",
-
     # Equipos de Expansión / Ascenso (para datos históricos completos)
     "u de g": "Leones Negros",
     "leones negros": "Leones Negros",
     "leones negros udg": "Leones Negros",
-
     "correcaminos": "Correcaminos",
     "correcaminos uat": "Correcaminos",
-
     "dorados": "Dorados",
     "dorados de sinaloa": "Dorados",
-
     "celaya": "Celaya",
-
     "tampico madero": "Tampico Madero",
     "tampico": "Tampico Madero",
-
     "venados": "Venados",
     "venados fc": "Venados",
-
     "cancun fc": "Cancun FC",
     "cancun": "Cancun FC",
-
     "atletico morelia": "Atletico Morelia",
     "morelia fc": "Atletico Morelia",
-
     "cimarrones": "Cimarrones",
     "cimarrones de sonora": "Cimarrones",
-
     "tepatitlan": "Tepatitlan",
     "tepatitlan fc": "Tepatitlan",
-
     "zacatecas": "Mineros Zacatecas",
     "mineros zacatecas": "Mineros Zacatecas",
     "mineros": "Mineros Zacatecas",
-
     "tlaxcala": "Tlaxcala",
     "tlaxcala fc": "Tlaxcala",
-
     "raya2": "Raya2 Expansion",
     "raya2 expansion": "Raya2 Expansion",
-
     "pumas tabasco": "Pumas Tabasco",
-
     "tapatio": "Tapatio",
     "tapatio fc": "Tapatio",
 }

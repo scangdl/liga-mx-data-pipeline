@@ -17,7 +17,7 @@ import random
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -38,31 +38,34 @@ class BenterModel(ModelBase):
         max_goals: int = 6,
     ):
         cfg = get_config()
+        model_config = dict(cfg.models.benter)
+        model_config["train_cut_date"] = cfg.models.train_cut_date
         super().__init__(
             name="benter",
             target="btts",  # Primary target, but model predicts full score matrix
             feature_set=cfg.features.extended_features,
-            config=cfg.models.btts,
+            config=model_config,
         )
         self.half_life = half_life_days
         self.rho = dc_rho
         self.ridge = ridge_lambda
         self.home_adv = home_advantage_init
         self.max_goals = max_goals
+        self.max_iter = 3000
 
-        self.teams = set()
-        self.team_to_idx = {}
-        self.idx_to_team = {}
+        self.teams: set[str] = set()
+        self.team_to_idx: dict[str, int] = {}
+        self.idx_to_team: dict[int, str] = {}
         self.n_teams = 0
 
         # Model parameters (log scale)
-        self.attack: Dict[str, float] = {}
-        self.defense: Dict[str, float] = {}
+        self.attack: dict[str, float] = {}
+        self.defense: dict[str, float] = {}
         self.fitted = False
 
         # Training metadata
-        self._ref_date: Optional[datetime] = None
-        self._train_matches: List[Dict] = []
+        self._ref_date: datetime | None = None
+        self._train_matches: list[dict] = []
 
     def _time_weight(self, match_date: datetime, ref_date: datetime) -> float:
         """Exponential time decay weight."""
@@ -91,12 +94,10 @@ class BenterModel(ModelBase):
         if tau <= 0:
             return -1e6
         return (
-            hg * math.log(lambda_h) - lambda_h
-            + ag * math.log(lambda_a) - lambda_a
-            + math.log(tau)
+            hg * math.log(lambda_h) - lambda_h + ag * math.log(lambda_a) - lambda_a + math.log(tau)
         )
 
-    def _expected_goals(self, home_team: str, away_team: str) -> Tuple[float, float]:
+    def _expected_goals(self, home_team: str, away_team: str) -> tuple[float, float]:
         """Calculate expected goals for home and away teams."""
         att_h = self.attack.get(home_team, 0.0)
         def_h = self.defense.get(home_team, 0.0)
@@ -108,7 +109,7 @@ class BenterModel(ModelBase):
         # Clip to reasonable range
         return min(max(lambda_h, 0.01), 10.0), min(max(lambda_a, 0.01), 10.0)
 
-    def _prepare_matches(self, df: pd.DataFrame) -> List[Dict]:
+    def _prepare_matches(self, df: pd.DataFrame) -> list[dict]:
         """Convert features DataFrame to match list for training."""
         matches = []
         for _, row in df.iterrows():
@@ -117,20 +118,24 @@ class BenterModel(ModelBase):
             as_ = row.get("as_") if "as_" in row else row.get("away_score")
             home = row.get("home") if "home" in row else row.get("home_team")
             away = row.get("away") if "away" in row else row.get("away_team")
-            
+
             if pd.isna(hs) or pd.isna(as_):
                 continue
-            matches.append({
-                "date_parsed": pd.Timestamp(row["date"]),
-                "local": home,
-                "visitante": away,
-                "goles_local": int(hs),
-                "goles_visitante": int(as_),
-            })
+            matches.append(
+                {
+                    "date_parsed": pd.Timestamp(row["date"]),
+                    "local": home,
+                    "visitante": away,
+                    "goles_local": int(hs),
+                    "goles_visitante": int(as_),
+                }
+            )
         return matches
 
-    def fit(self, features_path: Path | None = None) -> dict[str, float]:
-        """Fit model using gradient descent on weighted log-likelihood."""
+    def fit(
+        self, features_path: Path | None = None, train_end: str | pd.Timestamp | None = None
+    ) -> dict[str, float]:
+        """Fit only on matches before the temporal cutoff and evaluate afterward."""
         if features_path is None:
             features_path = get_path("features_parquet")
 
@@ -139,18 +144,27 @@ class BenterModel(ModelBase):
 
         # Add advanced features to get home/away team names and scores
         from liga_mx.features import add_advanced_features
+
         df = add_advanced_features(df)
 
-        matches = self._prepare_matches(df)
-        if not matches:
+        all_matches = self._prepare_matches(df)
+        if not all_matches:
             raise ValueError("No completed matches with scores found")
 
+        cutoff = pd.Timestamp(train_end or self.config.get("train_cut_date", "2025-06-01"))
+        self.config["train_cut_date"] = str(cutoff.date())
+        self.bundle.train_cut = str(cutoff.date())
+        matches = [m for m in all_matches if m["date_parsed"] < cutoff]
+        test_matches = [m for m in all_matches if m["date_parsed"] >= cutoff]
+        if not matches:
+            raise ValueError(f"No completed matches before train_end={cutoff.date()}")
+
         # Reference date = last training match
-        ref_date = max(m["date_parsed"] for m in matches if m["date_parsed"])
+        ref_date = max(m["date_parsed"] for m in matches)
         self._ref_date = ref_date
         self._train_matches = matches
 
-        # Collect teams
+        # Collect teams from the training period only
         for m in matches:
             self.teams.add(m["local"])
             self.teams.add(m["visitante"])
@@ -170,14 +184,13 @@ class BenterModel(ModelBase):
 
         # Gradient descent
         lr = 0.005
-        max_iter = 3000
         tolerance = 1e-6
 
-        prev_ll = -float("inf")
+        -float("inf")
 
-        for iteration in range(max_iter):
-            grad_attack = defaultdict(float)
-            grad_defense = defaultdict(float)
+        for iteration in range(self.max_iter):
+            grad_attack: defaultdict[str, float] = defaultdict(float)
+            grad_defense: defaultdict[str, float] = defaultdict(float)
             grad_home = 0.0
             total_ll = 0.0
             total_weight = 0.0
@@ -199,8 +212,8 @@ class BenterModel(ModelBase):
                     continue
 
                 # Derivatives of log-likelihood w.r.t lambda_h, lambda_a
-                d_ll_d_lambda_h = (hg / lambda_h - 1)
-                d_ll_d_lambda_a = (ag / lambda_a - 1)
+                d_ll_d_lambda_h = hg / lambda_h - 1
+                d_ll_d_lambda_a = ag / lambda_a - 1
 
                 # Dixon-Coles correction
                 if hg == 0 and ag == 0:
@@ -248,7 +261,9 @@ class BenterModel(ModelBase):
             for team in self.teams:
                 self.attack[team] += lr * grad_attack[team]
                 self.defense[team] += lr * grad_defense[team]
-                max_change = max(max_change, abs(lr * grad_attack[team]), abs(lr * grad_defense[team]))
+                max_change = max(
+                    max_change, abs(lr * grad_attack[team]), abs(lr * grad_defense[team])
+                )
 
             self.home_adv += lr * grad_home
             max_change = max(max_change, abs(lr * grad_home))
@@ -273,7 +288,7 @@ class BenterModel(ModelBase):
             # Check convergence
             if iteration % 200 == 0:
                 _log(
-                    f"  Iter {iteration}: LL={total_ll/total_weight:.4f}, "
+                    f"  Iter {iteration}: LL={total_ll / total_weight:.4f}, "
                     f"home_adv={self.home_adv:.4f}, max_change={max_change:.6f}, lr={lr:.5f}"
                 )
 
@@ -281,14 +296,10 @@ class BenterModel(ModelBase):
                 _log(f"  Converged at iteration {iteration}")
                 break
 
-            prev_ll = total_ll
-
         self.fitted = True
-        _log(f"\nModel fitted. Home advantage (log): {self.home_adv:.4f} -> multiplicative: {math.exp(self.home_adv):.4f}")
-
-        # Evaluate on test set (last 20% by date)
-        test_cut = pd.Timestamp(self.config.get("train_cut_date", "2025-06-01"))
-        test_matches = [m for m in matches if m["date_parsed"] >= test_cut]
+        _log(
+            f"\nModel fitted. Home advantage (log): {self.home_adv:.4f} -> multiplicative: {math.exp(self.home_adv):.4f}"
+        )
 
         if test_matches:
             results = self._evaluate(test_matches)
@@ -301,7 +312,7 @@ class BenterModel(ModelBase):
 
         return {}
 
-    def _evaluate(self, matches: List[Dict]) -> dict[str, float]:
+    def _evaluate(self, matches: list[dict]) -> dict[str, float]:
         """Evaluate model on test matches."""
         correct = 0
         total = 0
@@ -351,6 +362,7 @@ class BenterModel(ModelBase):
         # AUC (one-vs-rest for each class)
         try:
             from sklearn.metrics import roc_auc_score
+
             y_true_arr = np.array(y_true)
             y_prob_arr = np.array(y_prob)
             auc_scores = []
@@ -365,7 +377,7 @@ class BenterModel(ModelBase):
 
         return results
 
-    def predict_match(self, home_team: str, away_team: str, max_goals: int = None) -> Dict:
+    def predict_match(self, home_team: str, away_team: str, max_goals: int | None = None) -> dict:
         """Predict match outcome probabilities with full score matrix."""
         if not self.fitted:
             raise ValueError("Model not fitted yet")
@@ -381,8 +393,8 @@ class BenterModel(ModelBase):
         for hg in range(max_goals + 1):
             for ag in range(max_goals + 1):
                 # Poisson probabilities
-                p_h = math.exp(-lambda_h) * (lambda_h ** hg) / math.factorial(hg)
-                p_a = math.exp(-lambda_a) * (lambda_a ** ag) / math.factorial(ag)
+                p_h = math.exp(-lambda_h) * (lambda_h**hg) / math.factorial(hg)
+                p_a = math.exp(-lambda_a) * (lambda_a**ag) / math.factorial(ag)
 
                 # Dixon-Coles adjustment
                 tau = self._dixon_coles_tau(hg, ag, lambda_h, lambda_a)
@@ -395,20 +407,37 @@ class BenterModel(ModelBase):
                 prob_matrix[hg][ag] /= total
 
         # Outcome probabilities
-        p_home = sum(prob_matrix[hg][ag] for hg in range(max_goals + 1)
-                     for ag in range(max_goals + 1) if hg > ag)
-        p_draw = sum(prob_matrix[hg][ag] for hg in range(max_goals + 1)
-                     for ag in range(max_goals + 1) if hg == ag)
-        p_away = sum(prob_matrix[hg][ag] for hg in range(max_goals + 1)
-                     for ag in range(max_goals + 1) if hg < ag)
+        p_home = sum(
+            prob_matrix[hg][ag]
+            for hg in range(max_goals + 1)
+            for ag in range(max_goals + 1)
+            if hg > ag
+        )
+        p_draw = sum(
+            prob_matrix[hg][ag]
+            for hg in range(max_goals + 1)
+            for ag in range(max_goals + 1)
+            if hg == ag
+        )
+        p_away = sum(
+            prob_matrix[hg][ag]
+            for hg in range(max_goals + 1)
+            for ag in range(max_goals + 1)
+            if hg < ag
+        )
 
         # BTTS probability
-        p_btts = sum(prob_matrix[hg][ag] for hg in range(1, max_goals + 1)
-                     for ag in range(1, max_goals + 1))
+        p_btts = sum(
+            prob_matrix[hg][ag] for hg in range(1, max_goals + 1) for ag in range(1, max_goals + 1)
+        )
 
         # Over 2.5
-        p_over25 = sum(prob_matrix[hg][ag] for hg in range(max_goals + 1)
-                       for ag in range(max_goals + 1) if hg + ag > 2.5)
+        p_over25 = sum(
+            prob_matrix[hg][ag]
+            for hg in range(max_goals + 1)
+            for ag in range(max_goals + 1)
+            if hg + ag > 2.5
+        )
 
         # Most likely scores
         score_probs = []
@@ -438,16 +467,16 @@ class BenterModel(ModelBase):
 
     def predict_btts(self, home_team: str, away_team: str) -> float:
         """Predict BTTS probability."""
-        return self.predict_match(home_team, away_team)["p_btts"]
+        return float(self.predict_match(home_team, away_team)["p_btts"])
 
     def predict_over25(self, home_team: str, away_team: str) -> float:
         """Predict Over 2.5 probability."""
-        return self.predict_match(home_team, away_team)["p_over25"]
+        return float(self.predict_match(home_team, away_team)["p_over25"])
 
-    def predict_1x2(self, home_team: str, away_team: str) -> Tuple[float, float, float]:
+    def predict_1x2(self, home_team: str, away_team: str) -> tuple[float, float, float]:
         """Predict 1X2 probabilities (home, draw, away)."""
         pred = self.predict_match(home_team, away_team)
-        return pred["p_home"], pred["p_draw"], pred["p_away"]
+        return float(pred["p_home"]), float(pred["p_draw"]), float(pred["p_away"])
 
     def kelly_stake(self, prob: float, odds: float, kelly_fraction: float = 0.25) -> float:
         """Kelly criterion stake (fraction of bankroll)."""
@@ -458,9 +487,13 @@ class BenterModel(ModelBase):
             return 0.0
         return kelly_fraction * edge / (odds - 1)
 
-    def value_bets(self, home_team: str, away_team: str,
-                   book_odds: Dict[str, float],
-                   kelly_fraction: float = 0.25) -> List[Dict]:
+    def value_bets(
+        self,
+        home_team: str,
+        away_team: str,
+        book_odds: dict[str, float],
+        kelly_fraction: float = 0.25,
+    ) -> list[dict]:
         """Find value bets vs bookmaker odds."""
         pred = self.predict_match(home_team, away_team)
         value_bets = []
@@ -482,33 +515,37 @@ class BenterModel(ModelBase):
                 kelly = self.kelly_stake(prob, book, kelly_fraction)
 
                 if value > 0.01:  # At least 1% edge
-                    value_bets.append({
-                        "outcome": outcome,
-                        "probability": prob,
-                        "fair_odds": fair,
-                        "book_odds": book,
-                        "implied_prob": implied_prob,
-                        "edge": value,
-                        "kelly_stake": kelly,
-                    })
+                    value_bets.append(
+                        {
+                            "outcome": outcome,
+                            "probability": prob,
+                            "fair_odds": fair,
+                            "book_odds": book,
+                            "implied_prob": implied_prob,
+                            "edge": value,
+                            "kelly_stake": kelly,
+                        }
+                    )
 
         return value_bets
 
-    def team_ratings(self) -> List[Dict]:
+    def team_ratings(self) -> list[dict]:
         """Get team attack/defense ratings sorted by overall strength."""
-        ratings = []
+        ratings: list[dict[str, Any]] = []
         for team in sorted(self.teams):
             att = self.attack[team]
             deff = self.defense[team]
             overall = att - deff
-            ratings.append({
-                "team": team,
-                "attack": att,
-                "defense": deff,
-                "overall": overall,
-                "exp_goals_for": math.exp(att),
-                "exp_goals_against": math.exp(deff),
-            })
+            ratings.append(
+                {
+                    "team": team,
+                    "attack": att,
+                    "defense": deff,
+                    "overall": overall,
+                    "exp_goals_for": math.exp(att),
+                    "exp_goals_against": math.exp(deff),
+                }
+            )
         ratings.sort(key=lambda x: x["overall"], reverse=True)
         return ratings
 

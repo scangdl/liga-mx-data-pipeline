@@ -66,9 +66,11 @@ include = ["liga_mx*"]
 [tool.ruff]
 line-length = 100
 target-version = "py310"
+
+[tool.ruff.lint]
 select = ["E", "F", "I", "W", "UP", "B", "C4", "SIM", "T20"]
-ignore = ["E501", "SIM102", "SIM103"]
-per-file-ignores = { "tests/*" = ["S101"] }
+ignore = ["E501", "SIM102", "SIM103", "T201"]
+per-file-ignores = { "tests/*" = ["S101"], "src/liga_mx/cli/commands.py" = ["B008"] }
 
 [tool.ruff.format]
 quote-style = "double"

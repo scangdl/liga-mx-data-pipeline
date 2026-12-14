@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "market": "btts",
+  "rows": 2,
+  "model_version": "v3_improved",
+  "model_train_cut": "2026-05-17",
+  "sealed_at": "2026-12-10T17:31:01.352154Z",
+  "sha256": "2cb231da90e3a9b9c107f0692460b31e9c8a8ffa368d6059b71ed1ea7db1ef88",
+  "archive_prediction_file": "20261210T173101Z_2cb231da90e3a9b9.csv",
+  "archive_manifest_file": "20261210T173101Z_2cb231da90e3a9b9.manifest.json",
+  "prediction_file": "20261210T173101Z_2cb231da90e3a9b9.csv"
+}

@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import structlog
 
-from liga_mx.config import get_config, get_path
+from liga_mx.config import get_path
 from liga_mx.data.team_names import UNKNOWN, canon_series
 
 log = structlog.get_logger(__name__)
@@ -33,9 +33,6 @@ def build_master(force_rebuild: bool = False) -> pd.DataFrame:
     Returns:
         Master DataFrame with all matches
     """
-    cfg = get_config()
-    FUTBOL = cfg.paths.project_root
-
     OUT = get_path("data_dir")
     OUT.mkdir(parents=True, exist_ok=True)
 
@@ -67,10 +64,21 @@ def build_master(force_rebuild: bool = False) -> pd.DataFrame:
             )
             # Keep relevant columns
             keep_cols = [
-                "date", "home", "away", "hs", "as_", "res_1x2",
-                "odds_home_pinnacle", "odds_draw_pinnacle", "odds_away_pinnacle",
-                "odds_home_max", "odds_draw_max", "odds_away_max",
-                "odds_home_avg", "odds_draw_avg", "odds_away_avg",
+                "date",
+                "home",
+                "away",
+                "hs",
+                "as_",
+                "res_1x2",
+                "odds_home_pinnacle",
+                "odds_draw_pinnacle",
+                "odds_away_pinnacle",
+                "odds_home_max",
+                "odds_draw_max",
+                "odds_away_max",
+                "odds_home_avg",
+                "odds_draw_avg",
+                "odds_away_avg",
             ]
             hist = hist[[c for c in keep_cols if c in hist.columns]]
             # Ensure res_1x2 is int (-1, 0, 1)

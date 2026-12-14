@@ -98,11 +98,11 @@ def test_form_features_accumulate(sample_master):
     # Process first two matches
     sb.process_match(sample_master.iloc[0])  # America vs Tigres
     sb.process_match(sample_master.iloc[1])  # Chivas vs Cruz Azul
-    feats = sb.process_match(sample_master.iloc[2])  # Tigres vs America (rematch)
+    sb.process_match(sample_master.iloc[2])  # Tigres vs America (rematch)
 
-    # Tigres should have 1 match history now
+    # Tigres has the first match and the rematch in its history.
     assert "Tigres" in sb.hist
-    assert len(sb.hist["Tigres"]) == 1
+    assert len(sb.hist["Tigres"]) == 2
 
 
 def test_rest_days_calculation(sample_master):
@@ -119,10 +119,10 @@ def test_rest_days_calculation(sample_master):
     assert pd.isna(feats2["rest_h"])
     assert pd.isna(feats2["rest_a"])
 
-    # Third match: Tigres vs America, 6 days after first match
+    # Third match: Tigres vs America, 7 days after the first match.
     feats3 = sb.process_match(sample_master.iloc[2])
-    assert feats3["rest_h"] == 6  # Tigres played 2024-07-13, now 2024-07-20
-    assert feats3["rest_a"] == 6  # America played 2024-07-13, now 2024-07-20
+    assert feats3["rest_h"] == 7
+    assert feats3["rest_a"] == 7
 
 
 def test_tournament_table(sample_master):
@@ -151,6 +151,54 @@ def test_tournament_table(sample_master):
     # Chivas: 1 pt, 1 GF, 1 GA
     chivas_stats = sb.tabla_torneo[tor_id]["Chivas"]
     assert chivas_stats[0] == 1
+
+
+def test_tournament_stats_track_matches_played_for_both_teams(sample_master):
+    sb = StateBuilder(sample_master)
+    sb.process_match(sample_master.iloc[0])
+    sb.process_match(sample_master.iloc[1])
+
+    table = sb.tabla_torneo[(2024, "Apertura")]
+    assert table["America"][3] == 1
+    assert table["Tigres"][3] == 1
+    assert table["Chivas"][3] == 1
+    assert table["Cruz Azul"][3] == 1
+
+
+def test_tournament_ppg_uses_matches_played_not_goals_against(sample_master):
+    sb = StateBuilder(sample_master)
+    features = sb.build_all()
+
+    final = features.iloc[-1]
+    assert final["ppg_table_h"] == pytest.approx(3.0)
+    assert final["ppg_table_a"] == pytest.approx(0.5)
+
+    # Three-slot snapshots remain readable; their historical denominator is
+    # unavoidably approximate because those snapshots did not store appearances.
+    legacy_id = (1999, "Legacy")
+    sb.tabla_torneo[legacy_id] = {"Legacy": [3, 2, 1]}
+    assert sb._table_pos(legacy_id, "Legacy") == (1.0, 3.0)
+
+
+def test_tournament_ppg_is_numeric_after_zero_goal_draw():
+    match = pd.Series(
+        {
+            "date": "2024-07-13",
+            "home": "America",
+            "away": "Chivas",
+            "hs": 0,
+            "as_": 0,
+            "res_1x2": "D",
+            "torneo": "Apertura",
+            "anio_torneo": 2024,
+        }
+    )
+    sb = StateBuilder(pd.DataFrame([match]))
+    sb.process_match(match)
+
+    tor_id = (2024, "Apertura")
+    assert sb._table_pos(tor_id, "America")[1] == pytest.approx(1.0)
+    assert sb._table_pos(tor_id, "Chivas")[1] == pytest.approx(1.0)
 
 
 def test_h2h_tracking(sample_master):

@@ -6,7 +6,7 @@ __author__ = "Armando Sánchez Cendejas"
 from .config import get_config, load_config
 from .data import master, sources, team_names
 from .features import StateBuilder, add_advanced_features, build_features_master
-from .models import BTTSModel, OneXTwoModel, Over25Model, BenterModel
+from .models import BenterModel, BTTSModel, OneXTwoModel, Over25Model
 from .monitoring import DecayDetector, MonthlyBacktest
 from .trading import KellyStakeCalculator, PaperTrader
 

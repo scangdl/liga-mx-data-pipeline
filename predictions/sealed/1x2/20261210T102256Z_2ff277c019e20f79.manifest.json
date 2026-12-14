@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "market": "1x2",
+  "rows": 2,
+  "model_version": "v1",
+  "model_train_cut": "2025-06-01",
+  "sealed_at": "2026-12-10T10:22:56.497926Z",
+  "sha256": "2ff277c019e20f793fc99f811418c7784dc0364646a12fd74d0db5dcba354991",
+  "archive_prediction_file": "20261210T102256Z_2ff277c019e20f79.csv",
+  "archive_manifest_file": "20261210T102256Z_2ff277c019e20f79.manifest.json",
+  "prediction_file": "20261210T102256Z_2ff277c019e20f79.csv"
+}

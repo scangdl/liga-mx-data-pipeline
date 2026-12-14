@@ -1,4 +1,4 @@
-"""BTTS Model (Both Teams To Score) — v3 ensemble."""
+"""BTTS ensemble with leakage-free temporal training and unified inference."""
 
 from __future__ import annotations
 
@@ -10,7 +10,9 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
 from scipy.stats import poisson
+from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, brier_score_loss, log_loss, roc_auc_score
 from xgboost import XGBClassifier
 
 try:
@@ -22,13 +24,14 @@ except (ImportError, OSError):
 
 from liga_mx.config import get_config, get_path
 from liga_mx.features import add_advanced_features
-from liga_mx.models.base import ModelBase, ModelBundle
+from liga_mx.models.base import ModelBase, ModelBundle, date_prefix_mask
+from liga_mx.models.benter import BenterModel
 
 
 class BTTSModel(ModelBase):
-    """BTTS prediction model with ensemble (XGBoost + LR + LightGBM)."""
+    """Ensemble of XGBoost, logistic regression, LightGBM, and Benter."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         cfg = get_config()
         super().__init__(
             name="btts",
@@ -37,120 +40,117 @@ class BTTSModel(ModelBase):
             config=cfg.models.btts,
         )
         self.ensemble_weights = cfg.models.btts.get(
-            "ensemble_weights", {"xgb": 0.85, "lr": 0.10, "lgb": 0.05}
+            "ensemble_weights", {"xgb": 0.70, "lr": 0.10, "lgb": 0.05, "benter": 0.15}
         )
         self.calibration = cfg.models.btts.get("calibration", "platt")
         self.training_window_seasons = cfg.models.btts.get("training_window_seasons", 3)
         self._lr_model: LogisticRegression | None = None
         self._lgb_model: Any = None
-        # Force CPU training to avoid CUDA driver issues
+        self._benter_model: BenterModel | None = None
+        self._platt: LogisticRegression | None = None
+        self._imputer: SimpleImputer | None = None
         self._xgb_params = {"tree_method": "hist", "device": "cpu"}
 
-    def _prepare_data(self, df: pd.DataFrame) -> tuple:
-        """Prepare features with optional training window filter by season."""
-        # First apply training window filter if configured
+    def _prepare_data(
+        self, df: pd.DataFrame
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, pd.DataFrame, pd.Series]:
+        """Apply the season window and create an untouched temporal holdout."""
         if self.training_window_seasons and self.training_window_seasons > 0:
-            # Get unique seasons sorted (column may be 'Season' or 'season')
             season_col = "Season" if "Season" in df.columns else "season"
-            seasons = df[season_col].dropna().unique()
-            seasons = sorted([str(s) for s in seasons])
+            seasons = sorted(df[season_col].dropna().astype(str).unique())
             if len(seasons) > self.training_window_seasons:
-                recent_seasons = seasons[-self.training_window_seasons:]
-                _log(f"Training window: last {self.training_window_seasons} seasons ({recent_seasons[0]}-{recent_seasons[-1]})")
-                df = df[df[season_col].isin(recent_seasons)].copy()
+                recent = seasons[-self.training_window_seasons :]
+                _log(f"Training window: last {len(recent)} seasons ({recent[0]}-{recent[-1]})")
+                df = df[df[season_col].astype(str).isin(recent)].copy()
                 _log(f"Filtered to {len(df)} matches in training window")
 
-        # Call parent _prepare_data for standard processing
         pool = df[df[self.target].notna()].copy()
-        X = pool[self.feature_set].copy()
-        y = pool[self.target].astype(int).values
-        dates = pool["date"]
-
-        # Temporal split - if using adaptive window, use relative split (80/20) instead of absolute date
+        dates = pd.to_datetime(pool["date"]).dt.normalize()
         if self.training_window_seasons and self.training_window_seasons > 0:
-            # Use 80/20 temporal split on filtered data
-            n_total = len(X)
-            n_train = int(n_total * 0.8)
-            is_test = pd.Series(False, index=X.index)
-            is_test.iloc[n_train:] = True
-            _log(f"Adaptive window: using 80/20 temporal split (train={n_train}, test={n_total - n_train})")
+            n_train = int(len(pool) * 0.8)
+            is_test = ~date_prefix_mask(pool, n_train, remaining_dates=1)
+            _log(f"Adaptive holdout: development={(~is_test).sum()}, test={is_test.sum()}")
         else:
-            # Original absolute date split
             cut = pd.Timestamp(self.bundle.train_cut)
-            is_test = dates >= cut
+            is_test = dates >= cut.normalize()
 
-        X_train, y_train = X[~is_test], y[~is_test]
-        X_test, y_test = X[is_test], y[is_test]
+        development = pool.loc[~is_test]
+        test = pool.loc[is_test]
+        if development.empty or test.empty:
+            raise ValueError("Temporal split produced an empty development or test partition")
+        if dates.loc[test.index].min() <= dates.loc[development.index].max():
+            raise ValueError("Temporal partitions overlap")
 
-        _log(f"Train: {len(X_train)}, Test: {len(X_test)}")
-
-        # Impute with train means
-        self._means = X_train.mean()
-        self.bundle.impute_means = self._means.to_dict()
-        X_train = X_train.fillna(self._means)
-        X_test = X_test.fillna(self._means)
-
-        # Scale
-        X_train_s = self._scaler.fit_transform(X_train)
-        X_test_s = self._scaler.transform(X_test)
-        self.bundle.scaler = self._scaler
-
-        return (X_train_s, y_train, X_test_s, y_test, pool, is_test)
+        return (
+            development[self.feature_set].copy(),
+            development[self.target].astype(int).to_numpy(),
+            test[self.feature_set].copy(),
+            test[self.target].astype(int).to_numpy(),
+            pool,
+            is_test,
+        )
 
     def train(self, features_path: Path | None = None) -> dict[str, float]:
-        """Train the BTTS ensemble model."""
+        """Train on fit rows, tune on validation, calibrate separately, test once."""
         if features_path is None:
             features_path = get_path("features_parquet")
-
+        features_path = Path(features_path)
         _log(f"Loading features from {features_path}")
         df = pd.read_parquet(features_path).sort_values("date").reset_index(drop=True)
-
-        # Add advanced features
-        _log("Adding advanced features...")
         df = add_advanced_features(df)
+        _, _, _, y_test, pool, is_test = self._prepare_data(df)
 
-        # Prepare data
-        X_train_s, y_train, X_test_s, y_test, pool, is_test = self._prepare_data(df)
+        development_pool = pool.loc[~is_test].copy()
+        test_pool = pool.loc[is_test].copy()
+        n_development = len(development_pool)
+        validation_size = max(30, int(n_development * 0.15))
+        calibration_size = max(30, int(n_development * 0.15))
+        n_fit = n_development - validation_size - calibration_size
+        if n_fit < 30:
+            raise ValueError("Not enough rows for fit/validation/calibration/test partitions")
 
-        # Split train for validation
-        n_train = len(X_train_s)
-        val_size = max(200, int(n_train * 0.15))
-        X_tr, X_val = X_train_s[:-val_size], X_train_s[-val_size:]
-        y_tr, y_val = y_train[:-val_size], y_train[-val_size:]
-
-        _log(f"Train: {len(X_tr)}, Val: {len(X_val)}, Test: {len(X_test_s)}")
-
-        # Train XGBoost
-        _log("Training XGBoost...")
-        xgb_params = self.config.get("xgb_params", {})
-        # Merge with CPU params to avoid CUDA issues
-        xgb_params = {**self._xgb_params, **xgb_params}
-        xgb_model = XGBClassifier(
-            **xgb_params,
+        fit_mask = date_prefix_mask(development_pool, n_fit, remaining_dates=2)
+        fit_pool = development_pool.loc[fit_mask]
+        remaining_pool = development_pool.loc[~fit_mask]
+        validation_mask = date_prefix_mask(remaining_pool, validation_size, remaining_dates=1)
+        validation_pool = remaining_pool.loc[validation_mask]
+        calibration_pool = remaining_pool.loc[~validation_mask]
+        y_fit = fit_pool[self.target].astype(int).to_numpy()
+        y_validation = validation_pool[self.target].astype(int).to_numpy()
+        y_calibration = calibration_pool[self.target].astype(int).to_numpy()
+        validation_start = pd.Timestamp(validation_pool["date"].iloc[0])
+        _log(
+            f"Partitions: fit={len(fit_pool)}, validation={len(validation_pool)}, "
+            f"calibration={len(calibration_pool)}, test={len(test_pool)}"
         )
-        xgb_model.fit(X_tr, y_tr, eval_set=[(X_val, y_val)], verbose=False)
-        p_xgb = xgb_model.predict_proba(X_test_s)[:, 1]
 
-        # Train LogisticRegression
+        # Preprocessing is learned from fit rows only.
+        self._means = fit_pool[self.feature_set].mean()
+        self.bundle.impute_means = self._means.to_dict()
+        X_fit = fit_pool[self.feature_set].fillna(self._means)
+        X_validation = validation_pool[self.feature_set].fillna(self._means)
+        self._scaler.fit(X_fit)
+        self.bundle.scaler = self._scaler
+        X_fit_s = self._scaler.transform(X_fit)
+        X_validation_s = self._scaler.transform(X_validation)
+
+        _log("Training XGBoost...")
+        xgb_params = {**self._xgb_params, **self.config.get("xgb_params", {})}
+        self.model = XGBClassifier(**xgb_params)
+        self.model.fit(X_fit_s, y_fit, eval_set=[(X_validation_s, y_validation)], verbose=False)
+
         _log("Training LogisticRegression...")
-        # LR doesn't handle NaN, impute with column means
-        from sklearn.impute import SimpleImputer
-        imputer = SimpleImputer(strategy="mean")
-        X_tr_imp = imputer.fit_transform(X_tr)
-        X_val_imp = imputer.transform(X_val)
-        
-        lr_model = LogisticRegression(
+        self._imputer = SimpleImputer(strategy="mean")
+        X_fit_lr = self._imputer.fit_transform(X_fit_s)
+        self._lr_model = LogisticRegression(
             max_iter=3000, C=1.0, random_state=42, class_weight="balanced"
         )
-        lr_model.fit(X_tr_imp, y_tr)
-        p_lr = lr_model.predict_proba(imputer.transform(X_test_s))[:, 1]
+        self._lr_model.fit(X_fit_lr, y_fit)
 
-        # Train LightGBM if available
-        lgb_model = None
-        p_lgb = None
+        self._lgb_model = None
         if HAS_LGBM:
             _log("Training LightGBM...")
-            lgb_model = LGBMClassifier(
+            self._lgb_model = LGBMClassifier(
                 n_estimators=500,
                 max_depth=4,
                 learning_rate=0.03,
@@ -165,237 +165,179 @@ class BTTSModel(ModelBase):
                 n_jobs=2,
                 verbosity=-1,
             )
-            lgb_model.fit(X_tr, y_tr, eval_set=[(X_val, y_val)], callbacks=[])
-            p_lgb = lgb_model.predict_proba(X_test_s)[:, 1]
+            self._lgb_model.fit(X_fit_s, y_fit)
 
-        # Poisson baseline
-        _log("Poisson baseline...")
-        lam_mask = pool.loc[is_test, "lam_h"].notna() & pool.loc[is_test, "lam_a"].notna()
-        p_poisson = np.full(len(y_test), np.nan)
-        if lam_mask.any():
-            p_poisson[lam_mask] = (1 - poisson.pmf(0, pool.loc[is_test, "lam_h"][lam_mask])) * (
-                1 - poisson.pmf(0, pool.loc[is_test, "lam_a"][lam_mask])
-            )
+        _log(f"Training Benter with train_end={validation_start.date()}...")
+        self._benter_model = BenterModel()
+        self._benter_model.fit(features_path, train_end=validation_start)
+        self._benter_model.save(get_path("data_dir") / "models" / "benter_model.pkl")
 
-        # Optimize ensemble weights
-        _log("Optimizing ensemble weights...")
-        models = {"xgb": p_xgb, "lr": p_lr}
-        if p_lgb is not None:
-            models["lgb"] = p_lgb
+        # Only validation predictions optimize ensemble weights.
+        validation_components = self._component_predictions(validation_pool)
+        model_names = list(validation_components)
+        validation_predictions = np.column_stack(
+            [validation_components[name] for name in model_names]
+        )
 
-        # Add Benter model if available
-        try:
-            from liga_mx.models import BenterModel
-            from liga_mx.config import get_path
-            benter_path = get_path("data_dir") / "models" / "benter_model.pkl"
-            if benter_path.exists():
-                benter_model = BenterModel.load(benter_path)
-                if benter_model.fitted:
-                    p_benter = np.array([benter_model.predict_btts(row["home"], row["away"]) for _, row in pool[is_test].iterrows()])
-                    models["benter"] = p_benter
-                    _log(f"  Added Benter model to ensemble")
-        except Exception as e:
-            _log(f"  Benter model not available: {e}")
-
-        model_names = list(models.keys())
-        preds = np.column_stack([models[name] for name in model_names])
-        _log(f"  Base models: {model_names}")
-        _log(f"  Std: {[preds[:, i].std() for i in range(len(model_names))]}")
-
-        def weight_loss(w: np.ndarray) -> float:
-            w = np.abs(w)
-            w = w / w.sum()
-            # Enforce minimum weight of 0.1 for each model to maintain diversity
-            w = np.maximum(w, 0.1)
-            w = w / w.sum()
-            p_ens = (preds * w).sum(axis=1)
-            from sklearn.metrics import brier_score_loss, roc_auc_score
-            
-            # Combined objective: Brier - alpha * AUC (maximize AUC, minimize Brier)
-            # We want low Brier AND high AUC
-            brier = brier_score_loss(y_test, p_ens)
+        def weight_loss(weights: np.ndarray) -> float:
+            normalized = np.maximum(weights, 0.1)
+            normalized = normalized / normalized.sum()
+            probability = (validation_predictions * normalized).sum(axis=1)
+            brier = brier_score_loss(y_validation, probability)
             try:
-                auc = roc_auc_score(y_test, p_ens)
-            except Exception:
+                auc = roc_auc_score(y_validation, probability)
+            except ValueError:
                 auc = 0.5
-            
-            # Penalize low AUC (below 0.52) heavily
-            alpha = 0.1
-            auc_penalty = max(0, 0.52 - auc) * 10
-            
-            return brier + alpha * auc_penalty
+            return float(brier + 0.1 * max(0.0, 0.52 - auc) * 10)
 
-        w0 = np.ones(len(model_names)) / len(model_names)
-        res = minimize(weight_loss, w0, method="Nelder-Mead", options={"maxiter": 2000})
-        best_weights = np.abs(res.x) / np.abs(res.x).sum()
-        # Enforce minimum weight
-        best_weights = np.maximum(best_weights, 0.1)
-        best_weights = best_weights / best_weights.sum()
-        ensemble_weights = dict(zip(model_names, best_weights.round(4)))
-        _log(f"Optimal weights: {ensemble_weights}")
+        initial = np.array([float(self.ensemble_weights.get(name, 1.0)) for name in model_names])
+        initial = initial / initial.sum()
+        minimum_weight = min(0.1, 1.0 / len(model_names))
+        result = minimize(
+            weight_loss,
+            initial,
+            method="SLSQP",
+            bounds=[(minimum_weight, 1.0)] * len(model_names),
+            constraints={"type": "eq", "fun": lambda weights: weights.sum() - 1.0},
+            options={"maxiter": 1000},
+        )
+        best = np.maximum(np.asarray(result.x, dtype=float), minimum_weight)
+        best = best / best.sum()
+        self.bundle.ensemble_weights = {
+            name: float(weight) for name, weight in zip(model_names, best, strict=True)
+        }
+        _log(f"Validation-optimized weights: {self.bundle.ensemble_weights}")
 
-        p_ens = (preds * best_weights).sum(axis=1)
-
-        # Platt calibration on validation predictions
+        # Platt uses a different temporal partition from weight optimization.
+        self._platt = None
         if self.calibration == "platt":
-            _log("Fitting Platt calibration...")
-            p_val_xgb = xgb_model.predict_proba(X_val)[:, 1]
-            p_val_lr = lr_model.predict_proba(imputer.transform(X_val))[:, 1]
-            p_val_lgb = lgb_model.predict_proba(X_val)[:, 1] if lgb_model else None
-
-            # Include Benter in validation if it has weight
-            p_val_benter = None
-            if "benter" in ensemble_weights and ensemble_weights["benter"] > 0:
-                try:
-                    from liga_mx.models import BenterModel
-                    from liga_mx.config import get_path
-                    benter_path = get_path("data_dir") / "models" / "benter_model.pkl"
-                    if benter_path.exists():
-                        benter_model = BenterModel.load(benter_path)
-                        if benter_model.fitted:
-                            # Get validation matches
-                            val_pool = pool[~is_test].iloc[-len(X_val):]
-                            p_val_benter = np.array([benter_model.predict_btts(row["home"], row["away"]) for _, row in val_pool.iterrows()])
-                except Exception as e:
-                    _log(f"  Could not get Benter validation predictions: {e}")
-
-            p_val_ens = ensemble_weights["xgb"] * p_val_xgb + ensemble_weights["lr"] * p_val_lr
-            if p_val_lgb is not None and "lgb" in ensemble_weights:
-                p_val_ens += ensemble_weights["lgb"] * p_val_lgb
-            if p_val_benter is not None and "benter" in ensemble_weights:
-                p_val_ens += ensemble_weights["benter"] * p_val_benter
-
-            # Only apply Platt if ensemble has diversity (std > 0.01)
-            if p_val_ens.std() > 0.01:
-                platt = LogisticRegression(max_iter=1000)
-                platt.fit(p_val_ens.reshape(-1, 1), y_val)
-
-                # Apply calibration
-                p_ens_cal = platt.predict_proba(p_ens.reshape(-1, 1))[:, 1]
-                p_ens = p_ens_cal
-                self._platt = platt
+            calibration_components = self._component_predictions(calibration_pool)
+            p_calibration = self._blend_components(calibration_components)
+            if p_calibration.std() > 0.01 and len(np.unique(y_calibration)) == 2:
+                self._platt = LogisticRegression(max_iter=1000)
+                self._platt.fit(p_calibration.reshape(-1, 1), y_calibration)
+                _log("Platt calibration fitted on calibration partition")
             else:
-                _log("  Skipping Platt calibration: ensemble predictions have low variance")
-                self._platt = None
-            
-            self._lr_model = platt if p_val_ens.std() > 0.01 else None
-            self._imputer = imputer
-        else:
-            self._lr_model = None
-            self._imputer = imputer
+                _log("Skipping Platt: insufficient prediction variance or class diversity")
 
-        # Store models
-        self.model = xgb_model
-        self._lr_model = lr_model
-        self._lgb_model = lgb_model
-
-        # Evaluation
-        from sklearn.metrics import accuracy_score, brier_score_loss, log_loss, roc_auc_score
-
+        # Evaluate the final holdout once through the production inference path.
+        test_components = self._component_predictions(test_pool)
+        p_ensemble = self.predict_proba(test_pool)
         results = {}
-        for name, p in {"xgb": p_xgb, "lr": p_lr, "ensemble": p_ens}.items():
-            if p_lgb is not None and name == "lgb":
-                continue
-            mask = ~np.isnan(p)
-            if mask.sum() == 0:
-                continue
+        for name, probability in {**test_components, "ensemble": p_ensemble}.items():
             results[name] = {
-                "auc": roc_auc_score(y_test[mask], p[mask]),
-                "brier": brier_score_loss(y_test[mask], p[mask]),
-                "logloss": log_loss(y_test[mask], p[mask], labels=[0, 1]),
-                "acc": accuracy_score(y_test[mask], (p[mask] >= 0.5).astype(int)),
+                "auc": float(roc_auc_score(y_test, probability)),
+                "brier": float(brier_score_loss(y_test, probability)),
+                "logloss": float(log_loss(y_test, probability, labels=[0, 1])),
+                "acc": float(accuracy_score(y_test, (probability >= 0.5).astype(int))),
             }
 
-        if p_lgb is not None:
-            mask = ~np.isnan(p_lgb)
-            results["lgb"] = {
-                "auc": roc_auc_score(y_test[mask], p_lgb[mask]),
-                "brier": brier_score_loss(y_test[mask], p_lgb[mask]),
-                "logloss": log_loss(y_test[mask], p_lgb[mask], labels=[0, 1]),
-                "acc": accuracy_score(y_test[mask], (p_lgb[mask] >= 0.5).astype(int)),
-            }
-
-        # Feature importance
-        imp = pd.Series(xgb_model.feature_importances_, index=self.feature_set).sort_values(
+        importance = pd.Series(self.model.feature_importances_, index=self.feature_set).sort_values(
             ascending=False
         )
-        _log(f"Top 20 features:\n{imp.head(20).round(4).to_string()}")
-
-        # Save metrics
+        _log(f"Top 20 features:\n{importance.head(20).round(4).to_string()}")
         self.bundle.metrics = {
             "test_brier": results["ensemble"]["brier"],
             "test_auc": results["ensemble"]["auc"],
             "test_logloss": results["ensemble"]["logloss"],
             "test_acc": results["ensemble"]["acc"],
         }
-        self.bundle.ensemble_weights = ensemble_weights
         self.bundle.version = self.config.get("version", "v3_improved")
+        self.bundle.train_cut = str(pd.Timestamp(test_pool["date"].min()).date())
 
-        # Save test predictions
-        test_out = pool[is_test][["date", "home", "away", "btts"]].copy()
-        for name, p in {"xgb": p_xgb, "lr": p_lr, "ensemble": p_ens}.items():
-            test_out[f"p_{name}"] = np.round(p, 4)
-        if p_lgb is not None:
-            test_out["p_lgb"] = np.round(p_lgb, 4)
-        if not np.all(np.isnan(p_poisson)):
+        test_out = test_pool[["date", "home", "away", "btts"]].copy()
+        for name, probability in {**test_components, "ensemble": p_ensemble}.items():
+            test_out[f"p_{name}"] = np.round(probability, 4)
+        if {"lam_h", "lam_a"}.issubset(test_pool.columns):
+            mask = test_pool["lam_h"].notna() & test_pool["lam_a"].notna()
+            p_poisson = np.full(len(test_pool), np.nan)
+            p_poisson[mask.to_numpy()] = (1 - poisson.pmf(0, test_pool.loc[mask, "lam_h"])) * (
+                1 - poisson.pmf(0, test_pool.loc[mask, "lam_a"])
+            )
             test_out["p_poisson"] = np.round(p_poisson, 4)
 
         test_path = get_path("data_dir") / "btts_test_predictions_v3.parquet"
         test_out.to_parquet(test_path, index=False)
         _log(f"Test predictions saved: {test_path}")
-
-        _log("Training complete!")
-        for name, r in results.items():
+        for name, metrics in results.items():
             _log(
-                f"  {name:10s} AUC={r['auc']:.4f} Brier={r['brier']:.4f} LogLoss={r['logloss']:.4f} Acc={r['acc']:.3f}"
+                f"  {name:10s} AUC={metrics['auc']:.4f} Brier={metrics['brier']:.4f} "
+                f"LogLoss={metrics['logloss']:.4f} Acc={metrics['acc']:.3f}"
             )
-
         return self.bundle.metrics
 
+    def _component_predictions(self, X: pd.DataFrame) -> dict[str, np.ndarray]:
+        """Return unweighted predictions for every available ensemble component."""
+        features = X[list(self.feature_set)].fillna(pd.Series(self.bundle.impute_means))
+        Xs = (
+            self.bundle.scaler.transform(features)
+            if self.bundle.scaler is not None
+            else features.to_numpy()
+        )
+        predictions: dict[str, np.ndarray] = {}
+        for name, component in (
+            ("xgb", self.model),
+            ("lr", self._lr_model),
+            ("lgb", self._lgb_model),
+        ):
+            if component is None:
+                continue
+            component_X = self._imputer.transform(Xs) if name == "lr" and self._imputer else Xs
+            predictions[name] = component.predict_proba(component_X)[:, 1]
+
+        if self._benter_model is not None:
+            if not {"home", "away"}.issubset(X.columns):
+                raise ValueError("BTTS inference with Benter requires 'home' and 'away' columns")
+            predictions["benter"] = np.array(
+                [
+                    self._benter_model.predict_btts(str(row.home), str(row.away))
+                    for row in X[["home", "away"]].itertuples(index=False)
+                ],
+                dtype=float,
+            )
+        return predictions
+
+    def _blend_components(
+        self, components: dict[str, np.ndarray], weights: dict[str, float] | None = None
+    ) -> np.ndarray:
+        """Blend all configured components with normalized weights."""
+        weights = weights or self.bundle.ensemble_weights or {}
+        weight_sum = float(sum(max(0.0, weight) for weight in weights.values()))
+        if weight_sum <= 0:
+            raise RuntimeError("Ensemble weights are missing or invalid")
+
+        blended = None
+        for name, weight in weights.items():
+            if weight <= 0:
+                continue
+            if name not in components:
+                raise RuntimeError(f"Ensemble component {name!r} is missing; retrain the model")
+            contribution = weight / weight_sum * components[name]
+            blended = contribution if blended is None else blended + contribution
+        if blended is None:
+            raise RuntimeError("No positive ensemble weights configured")
+        return blended
+
     def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
-        """Predict BTTS probability using ensemble."""
+        """Predict with every ensemble component and the saved calibration."""
         if self.model is None:
             raise RuntimeError("Model not trained or loaded")
-
-        # Ensure features match - convert feature_set to list for indexing
-        feature_list = list(self.feature_set)
-        X = X[feature_list].fillna(pd.Series(self.bundle.impute_means))
-        Xs = self.bundle.scaler.transform(X) if self.bundle.scaler is not None else X.values
-
-        # XGBoost
-        p_xgb = self.model.predict_proba(Xs)[:, 1]
-
-        # LogisticRegression (use imputer if available)
-        if self._lr_model is not None and hasattr(self, "_imputer") and self._imputer is not None:
-            X_lr = self._imputer.transform(Xs)
-        else:
-            X_lr = Xs
-        p_lr = self._lr_model.predict_proba(X_lr)[:, 1] if self._lr_model is not None else None
-
-        # LightGBM
-        p_lgb = self._lgb_model.predict_proba(Xs)[:, 1] if self._lgb_model is not None else None
-
-        # Ensemble
-        weights = self.bundle.ensemble_weights
-        p_ens = weights["xgb"] * p_xgb + weights["lr"] * (p_lr if p_lr is not None else 0)
-        if p_lgb is not None and "lgb" in weights:
-            p_ens += weights["lgb"] * p_lgb
-
-        # Apply Platt calibration if available
-        if hasattr(self, "_platt") and self._platt is not None:
-            p_ens = self._platt.predict_proba(p_ens.reshape(-1, 1))[:, 1]
-
-        return p_ens
+        probability = self._blend_components(self._component_predictions(X))
+        if self._platt is not None:
+            probability = self._platt.predict_proba(probability.reshape(-1, 1))[:, 1]
+        return np.clip(probability, 0.0, 1.0)
 
     def save(self, path: Path | None = None) -> Path:
-        """Save full ensemble bundle."""
+        """Save the complete ensemble, including Benter and calibration."""
         if path is None:
             path = get_path("btts_model_v3")
-
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
         bundle_data = {
             "xgb_model": self.model,
             "lr_model": self._lr_model,
             "lgb_model": self._lgb_model,
+            "benter_model": self._benter_model,
             "ensemble_weights": self.bundle.ensemble_weights,
             "scaler": self.bundle.scaler,
             "features": self.bundle.features,
@@ -403,44 +345,45 @@ class BTTSModel(ModelBase):
             "train_cut": self.bundle.train_cut,
             "version": self.bundle.version,
             "metrics": self.bundle.metrics,
-            "platt_calibration": getattr(self, "_platt", None),
-            "lr_imputer": getattr(self, "_imputer", None),
+            "platt_calibration": self._platt,
+            "lr_imputer": self._imputer,
         }
-
-        with open(path, "wb") as f:
-            pickle.dump(bundle_data, f)
-
+        with path.open("wb") as file:
+            pickle.dump(bundle_data, file)
         _log(f"Saved BTTS ensemble to {path}")
         return path
 
     @classmethod
     def load(cls, path: Path) -> BTTSModel:
-        """Load ensemble from disk."""
-        with open(path, "rb") as f:
-            bundle = pickle.load(f)
+        """Restore a legacy v2 estimator or every full-ensemble inference artifact."""
+        with Path(path).open("rb") as file:
+            bundle = pickle.load(file)
 
+        is_v2 = "model" in bundle and "xgb_model" not in bundle
+        ensemble_weights = {"xgb": 1.0} if is_v2 else bundle["ensemble_weights"]
         instance = cls.__new__(cls)
         instance.name = "btts"
         instance.target = "btts"
         instance.feature_set = bundle["features"]
         instance.config = get_config().models.btts
-        instance.ensemble_weights = bundle["ensemble_weights"]
+        instance.ensemble_weights = ensemble_weights
         instance.calibration = get_config().models.btts.get("calibration", "platt")
-
-        instance.model = bundle["xgb_model"]
-        instance._lr_model = bundle["lr_model"]
-        instance._lgb_model = bundle["lgb_model"]
+        instance.training_window_seasons = instance.config.get("training_window_seasons", 3)
+        instance.model = bundle["model"] if is_v2 else bundle["xgb_model"]
+        instance._lr_model = None if is_v2 else bundle["lr_model"]
+        instance._lgb_model = None if is_v2 else bundle["lgb_model"]
+        instance._benter_model = bundle.get("benter_model")
+        instance._platt = bundle.get("platt_calibration")
         instance._imputer = bundle.get("lr_imputer")
         instance.bundle = ModelBundle(
             features=bundle["features"],
-            scaler=bundle["scaler"],
-            impute_means=bundle["impute_means"],
-            train_cut=bundle["train_cut"],
-            version=bundle["version"],
-            metrics=bundle["metrics"],
+            scaler=bundle.get("scaler"),
+            impute_means=bundle.get("impute_means", bundle.get("means", {})),
+            train_cut=bundle.get("train_cut", ""),
+            version=bundle.get("version", "v2" if is_v2 else "v3_improved"),
+            metrics=bundle.get("metrics", {}),
+            ensemble_weights=ensemble_weights,
         )
-        instance.bundle.ensemble_weights = bundle["ensemble_weights"]
-
         return instance
 
 

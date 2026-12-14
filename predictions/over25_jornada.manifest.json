@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "market": "over25",
+  "rows": 2,
+  "model_version": "v1",
+  "model_train_cut": "2025-06-01",
+  "sealed_at": "2026-12-10T10:22:30.780171Z",
+  "sha256": "beddfc76fc9d749c3d58c91f73b34a013009fbb02ab233733f85fe4fd636df57",
+  "archive_prediction_file": "20261210T102230Z_beddfc76fc9d749c.csv",
+  "archive_manifest_file": "20261210T102230Z_beddfc76fc9d749c.manifest.json",
+  "prediction_file": "over25_jornada.csv"
+}

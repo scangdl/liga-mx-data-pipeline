@@ -16,7 +16,7 @@ from liga_mx.config import get_config, load_config
 class TelegramNotifier:
     """Cliente simple para enviar mensajes a Telegram."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         load_config()
         self.cfg = get_config()
         self.bot_token = os.getenv("TELEGRAM_BOT_TOKEN") or self.cfg.telegram.bot_token

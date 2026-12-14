@@ -91,7 +91,7 @@ def fetch_api_football_odds(
     seasons: list[int] | None = None,
 ) -> pd.DataFrame:
     """Fetch odds from API-Football (api-sports.io) for Liga MX.
-    
+
     Requires API_FOOTBALL_KEY in .env
     """
     api_key = get_env("API_FOOTBALL_KEY")
@@ -113,11 +113,14 @@ def fetch_api_football_odds(
     def api_get(endpoint: str, params: dict) -> dict:
         url = f"https://v3.football.api-sports.io/{endpoint}"
         headers = {"x-apisports-key": api_key}
-        cache_file = cache_dir / f"{endpoint.replace('/', '_')}_{hash(frozenset(params.items()))}.json"
+        cache_file = (
+            cache_dir / f"{endpoint.replace('/', '_')}_{hash(frozenset(params.items()))}.json"
+        )
 
         if cache_file.exists():
             with open(cache_file) as f:
-                return json.load(f)
+                cached: dict = json.load(f)
+                return cached
 
         resp = requests.get(url, headers=headers, params=params, timeout=30)
         if resp.status_code == 429:
@@ -125,7 +128,7 @@ def fetch_api_football_odds(
             time.sleep(60)
             return api_get(endpoint, params)
         resp.raise_for_status()
-        data = resp.json()
+        data: dict = resp.json()
 
         with open(cache_file, "w") as f:
             json.dump(data, f)
@@ -133,7 +136,7 @@ def fetch_api_football_odds(
 
     all_rows = []
     for season in seasons:
-        _log(f"  Fetching API-Football odds {season}/{season+1}...")
+        _log(f"  Fetching API-Football odds {season}/{season + 1}...")
         params = {"league": LEAGUE_ID, "season": season, "bookmaker": BOOKMAKER_ID}
         data = api_get("odds", params)
 
@@ -162,22 +165,24 @@ def fetch_api_football_odds(
                 elif o["value"] == "Under 2.5":
                     under_odds = float(o["odd"])
 
-            all_rows.append({
-                "fixture_id": fix["id"],
-                "date": pd.to_datetime(fix["date"]).tz_convert(None),
-                "home_team": teams["home"]["name"],
-                "away_team": teams["away"]["name"],
-                "home_score": goals["home"],
-                "away_score": goals["away"],
-                "odds_home": odds_map.get("Home"),
-                "odds_draw": odds_map.get("Draw"),
-                "odds_away": odds_map.get("Away"),
-                "odds_over25": over_odds,
-                "odds_under25": under_odds,
-                "status": fix["status"]["short"],
-                "season": f"{season}/{season+1}",
-                "source": "api-football",
-            })
+            all_rows.append(
+                {
+                    "fixture_id": fix["id"],
+                    "date": pd.to_datetime(fix["date"]).tz_convert(None),
+                    "home_team": teams["home"]["name"],
+                    "away_team": teams["away"]["name"],
+                    "home_score": goals["home"],
+                    "away_score": goals["away"],
+                    "odds_home": odds_map.get("Home"),
+                    "odds_draw": odds_map.get("Draw"),
+                    "odds_away": odds_map.get("Away"),
+                    "odds_over25": over_odds,
+                    "odds_under25": under_odds,
+                    "status": fix["status"]["short"],
+                    "season": f"{season}/{season + 1}",
+                    "source": "api-football",
+                }
+            )
 
         time.sleep(6.1)  # Rate limiting
 
@@ -188,6 +193,7 @@ def fetch_api_football_odds(
 
     # Normalize team names
     from liga_mx.data.team_names import canon
+
     df["home"] = df["home_team"].apply(canon)
     df["away"] = df["away_team"].apply(canon)
 
@@ -198,8 +204,14 @@ def fetch_api_football_odds(
 
     # Result code
     df["res_1x2"] = df.apply(
-        lambda r: 1 if r["home_score"] > r["away_score"] else (0 if r["home_score"] == r["away_score"] else -1)
-        if pd.notna(r["home_score"]) else None, axis=1
+        lambda r: (
+            1
+            if r["home_score"] > r["away_score"]
+            else (0 if r["home_score"] == r["away_score"] else -1)
+            if pd.notna(r["home_score"])
+            else None
+        ),
+        axis=1,
     )
 
     # Save
@@ -271,6 +283,8 @@ def fetch_espn_fixtures(
                     "line": o.get("overUnder"),
                     "over_ml": over_ml,
                     "under_ml": under_ml,
+                    "ml_home": (o.get("homeTeamOdds") or {}).get("moneyLine"),
+                    "ml_away": (o.get("awayTeamOdds") or {}).get("moneyLine"),
                     "draw_ml": draw_ml,
                     "provider": prov,
                 }
@@ -300,7 +314,7 @@ def fetch_sportmonks_odds(
     seasons: list[int] | None = None,
 ) -> pd.DataFrame:
     """Fetch odds and BTTS data from Sportmonks API for Liga MX.
-    
+
     Requires SPORTMONKS_TOKEN in .env
     """
     api_key = get_env("SPORTMONKS_TOKEN")
@@ -314,7 +328,6 @@ def fetch_sportmonks_odds(
         output_path = get_path("data_dir") / "sportmonks_odds.parquet"
 
     # Liga MX league_id in Sportmonks
-    LEAGUE_ID = 144  # Liga MX in Sportmonks
 
     if seasons is None:
         seasons = [2018, 2019, 2020, 2021, 2022, 2023, 2024]
@@ -325,11 +338,14 @@ def fetch_sportmonks_odds(
     def api_get(endpoint: str, params: dict) -> dict:
         url = f"{base_url}/{endpoint}"
         headers = {"Authorization": f"Bearer {api_key}"}
-        cache_file = cache_dir / f"{endpoint.replace('/', '_')}_{hash(frozenset(params.items()))}.json"
+        cache_file = (
+            cache_dir / f"{endpoint.replace('/', '_')}_{hash(frozenset(params.items()))}.json"
+        )
 
         if cache_file.exists():
             with open(cache_file) as f:
-                return json.load(f)
+                cached: dict = json.load(f)
+                return cached
 
         resp = requests.get(url, headers=headers, params=params, timeout=30)
         if resp.status_code == 429:
@@ -337,7 +353,7 @@ def fetch_sportmonks_odds(
             time.sleep(60)
             return api_get(endpoint, params)
         resp.raise_for_status()
-        data = resp.json()
+        data: dict = resp.json()
 
         with open(cache_file, "w") as f:
             json.dump(data, f)
@@ -360,7 +376,7 @@ def fetch_sportmonks_odds(
 
     all_rows = []
     for season in seasons:
-        _log(f"  Fetching Sportmonks odds {season}/{season+1}...")
+        _log(f"  Fetching Sportmonks odds {season}/{season + 1}...")
         params = {
             "filter[league]": liga_mx_id,
             "filter[season]": season,
@@ -416,26 +432,28 @@ def fetch_sportmonks_odds(
                                 elif outcome.get("name") == "Under 2.5":
                                     odds_ou["under"] = outcome.get("odds")
 
-            all_rows.append({
-                "fixture_id": fix.get("id"),
-                "date": pd.to_datetime(fix.get("starting_at")).tz_convert(None),
-                "home_team": home_team,
-                "away_team": away_team,
-                "home_score": home_score,
-                "away_score": away_score,
-                "odds_home": odds_1x2.get("home"),
-                "odds_draw": odds_1x2.get("draw"),
-                "odds_away": odds_1x2.get("away"),
-                "odds_btts_yes": odds_btts.get("yes"),
-                "odds_btts_no": odds_btts.get("no"),
-                "odds_over25": odds_ou.get("over"),
-                "odds_under25": odds_ou.get("under"),
-                "btts_yes_prob": btts_yes_prob,
-                "btts_no_prob": btts_no_prob,
-                "status": fix.get("status", {}).get("short"),
-                "season": f"{season}/{season+1}",
-                "source": "sportmonks",
-            })
+            all_rows.append(
+                {
+                    "fixture_id": fix.get("id"),
+                    "date": pd.to_datetime(fix.get("starting_at"), utc=True).tz_convert(None),
+                    "home_team": home_team,
+                    "away_team": away_team,
+                    "home_score": home_score,
+                    "away_score": away_score,
+                    "odds_home": odds_1x2.get("home"),
+                    "odds_draw": odds_1x2.get("draw"),
+                    "odds_away": odds_1x2.get("away"),
+                    "odds_btts_yes": odds_btts.get("yes"),
+                    "odds_btts_no": odds_btts.get("no"),
+                    "odds_over25": odds_ou.get("over"),
+                    "odds_under25": odds_ou.get("under"),
+                    "btts_yes_prob": btts_yes_prob,
+                    "btts_no_prob": btts_no_prob,
+                    "status": fix.get("status", {}).get("short"),
+                    "season": f"{season}/{season + 1}",
+                    "source": "sportmonks",
+                }
+            )
 
         time.sleep(1.1)  # Rate limiting (1000 req/min on paid plans)
 
@@ -446,6 +464,7 @@ def fetch_sportmonks_odds(
 
     # Normalize team names
     from liga_mx.data.team_names import canon
+
     df["home"] = df["home_team"].apply(canon)
     df["away"] = df["away_team"].apply(canon)
 
@@ -458,8 +477,14 @@ def fetch_sportmonks_odds(
 
     # Result code
     df["res_1x2"] = df.apply(
-        lambda r: 1 if r["home_score"] > r["away_score"] else (0 if r["home_score"] == r["away_score"] else -1)
-        if pd.notna(r["home_score"]) else None, axis=1
+        lambda r: (
+            1
+            if r["home_score"] > r["away_score"]
+            else (0 if r["home_score"] == r["away_score"] else -1)
+            if pd.notna(r["home_score"])
+            else None
+        ),
+        axis=1,
     )
 
     # Save
@@ -609,13 +634,6 @@ def fetch_odds_api(
 # ------------------------------------------------------------------
 def _log(msg: str) -> None:
     print(msg, flush=True)
-
-
-def get_path(name: str) -> Path:
-    """Get resolved path from config."""
-    from liga_mx.config import get_config
-
-    return get_config().paths.resolve(name)
 
 
 __all__ = [
