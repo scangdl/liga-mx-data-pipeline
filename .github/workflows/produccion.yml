@@ -1,0 +1,214 @@
+name: Produccion Liga MX
+
+on:
+  schedule:
+    # Jueves 11:00 CST = 17:00 UTC — update + predict + sellado
+    - cron: '0 17 * * 4'
+    # Lunes 06:00 CST = 12:00 UTC — decay
+    - cron: '0 12 * * 1'
+    # Lunes 10:00 CST = 16:00 UTC — place (paper)
+    - cron: '0 16 * * 1'
+    # Lunes 15:00 CST = 21:00 UTC — settle (paper)
+    - cron: '0 21 * * 1'
+  workflow_dispatch:
+    inputs:
+      job:
+        description: 'Job a correr a mano'
+        required: true
+        type: choice
+        options:
+          - jueves
+          - decay
+          - place
+          - settle
+
+permissions:
+  contents: read
+
+concurrency:
+  group: produccion-liga-mx
+  cancel-in-progress: false
+
+env:
+  TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+  TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+  ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+  KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+  KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+
+jobs:
+  jueves:
+    name: Jueves update+predict+sellar
+    if: github.event.schedule == '0 17 * * 4' || inputs.job == 'jueves'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Instalar paquete (sin dev)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+      - name: Preparar datos base
+        run: |
+          mkdir -p data predictions logs
+          cp ligamx_data/kaggle_ligamx_raw.csv data/kaggle_ligamx_raw.csv
+      - name: Update (master + features + odds)
+        run: python -m liga_mx.cli.commands update
+      - name: Predict + sellar (3 mercados)
+        run: |
+          python -m liga_mx.cli.commands predict --market btts
+          python -m liga_mx.cli.commands predict --market over25
+          python -m liga_mx.cli.commands predict --market 1x2
+      - name: Subir artefactos
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jueves-${{ github.run_id }}
+          path: |
+            predictions/
+            logs/
+            data/odds_api_jornada.csv
+          if-no-files-found: ignore
+          retention-days: 90
+      - name: Alerta Telegram si falla
+        if: failure()
+        run: |
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d chat_id="${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=❌ Liga MX producción: falló el job JUEVES. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            > /dev/null
+
+  decay:
+    name: Lunes decay
+    if: github.event.schedule == '0 12 * * 1' || inputs.job == 'decay'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Instalar paquete (sin dev)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+      - name: Preparar datos base
+        run: |
+          mkdir -p data predictions logs
+          cp ligamx_data/kaggle_ligamx_raw.csv data/kaggle_ligamx_raw.csv
+      - name: Update (regenera master + features)
+        run: python -m liga_mx.cli.commands update
+      - name: Decay detection
+        run: python -m liga_mx.cli.commands decay
+      - name: Subir artefactos
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: decay-${{ github.run_id }}
+          path: |
+            predictions/
+            logs/
+          if-no-files-found: ignore
+          retention-days: 90
+      - name: Alerta Telegram si falla
+        if: failure()
+        run: |
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d chat_id="${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=❌ Liga MX producción: falló el job DECAY. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            > /dev/null
+
+  place:
+    name: Lunes place (paper)
+    if: github.event.schedule == '0 16 * * 1' || inputs.job == 'place'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Instalar paquete (sin dev)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+      - name: Preparar datos base
+        run: |
+          mkdir -p data predictions logs
+          cp ligamx_data/kaggle_ligamx_raw.csv data/kaggle_ligamx_raw.csv
+      - name: Update (master + odds + fixtures)
+        run: python -m liga_mx.cli.commands update
+      - name: Place paper trades
+        run: python -m liga_mx.cli.commands trade place_all
+      - name: Subir artefactos
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: place-${{ github.run_id }}
+          path: |
+            predictions/
+            logs/
+          if-no-files-found: ignore
+          retention-days: 90
+      - name: Alerta Telegram si falla
+        if: failure()
+        run: |
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d chat_id="${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=❌ Liga MX producción: falló el job PLACE. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            > /dev/null
+
+  settle:
+    name: Lunes settle (paper)
+    if: github.event.schedule == '0 21 * * 1' || inputs.job == 'settle'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Instalar paquete (sin dev)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+      - name: Preparar datos base
+        run: |
+          mkdir -p data predictions logs
+          cp ligamx_data/kaggle_ligamx_raw.csv data/kaggle_ligamx_raw.csv
+      - name: Update (master con resultados)
+        run: python -m liga_mx.cli.commands update
+      - name: Settle paper trades
+        run: python -m liga_mx.cli.commands trade settle_all
+      - name: Subir artefactos
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: settle-${{ github.run_id }}
+          path: |
+            predictions/
+            logs/
+          if-no-files-found: ignore
+          retention-days: 90
+      - name: Alerta Telegram si falla
+        if: failure()
+        run: |
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d chat_id="${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=❌ Liga MX producción: falló el job SETTLE. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            > /dev/null

@@ -8,6 +8,8 @@ on:
   schedule:
     # Run daily at 06:00 UTC to catch any drift
     - cron: '0 6 * * *'
+    # Monthly backtest: 1st of month 06:00 UTC
+    - cron: '0 6 1 * *'
 
 jobs:
   lint-and-test:
@@ -95,7 +97,6 @@ jobs:
 
       - name: Run Decay Detection
         run: python scripts/cron_decay.py
-        continue-on-error: true
 
   # Monthly backtest (runs on 1st of month)
   monthly-backtest:
@@ -122,4 +123,3 @@ jobs:
 
       - name: Run Monthly Backtest
         run: python scripts/cron_monthly.py
-        continue-on-error: true
