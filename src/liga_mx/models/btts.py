@@ -314,7 +314,7 @@ class BTTSModel(ModelBase):
             blended = contribution if blended is None else blended + contribution
         if blended is None:
             raise RuntimeError("No positive ensemble weights configured")
-        return blended
+        return np.asarray(blended)
 
     def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
         """Predict with every ensemble component and the saved calibration."""
