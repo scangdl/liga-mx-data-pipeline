@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 import subprocess
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import requests
 import structlog
+from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from liga_mx.config import get_config, get_env, get_path
 from liga_mx.data.team_names import canon_series
@@ -496,10 +500,79 @@ def fetch_sportmonks_odds(
 # ------------------------------------------------------------------
 # Odds API (the-odds-api.com)
 # ------------------------------------------------------------------
+ODDS_FIELDS = [
+    "commence",
+    "home",
+    "away",
+    "n_books_ou",
+    "ou_line",
+    "over25_med",
+    "under25_med",
+    "ou_margin",
+    "h2h_h_med",
+    "h2h_d_med",
+    "h2h_a_med",
+]
+
+
+class OddsApiError(RuntimeError):
+    """Odds API failed in a way the caller must not ignore."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class _TransientOddsError(Exception):
+    """Retryable Odds API failure (429, 5xx or network)."""
+
+
 def _median(prices: list[float]) -> float:
     s = sorted(prices)
     n = len(s)
     return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
+
+
+def _valid_price(value: Any) -> float | None:
+    """Return the price as float only when it is a usable decimal odd (> 1.0)."""
+    try:
+        price = float(value)
+    except (TypeError, ValueError):
+        return None
+    return price if math.isfinite(price) and price > 1.0 else None
+
+
+@retry(
+    stop=stop_after_attempt(3),
+    wait=wait_exponential(multiplier=0.5, min=0.5, max=4),
+    retry=retry_if_exception_type(_TransientOddsError),
+    reraise=True,
+)
+def _fetch_odds_events(req: urllib.request.Request, timeout: float) -> list[Any]:
+    """GET Odds API events; retry only transient failures, fail clearly otherwise."""
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            status = r.status
+            payload = json.loads(r.read().decode())
+            headers = dict(r.headers)
+    except urllib.error.HTTPError as e:
+        if e.code == 429 or e.code >= 500:
+            raise _TransientOddsError(f"HTTP {e.code}") from e
+        raise OddsApiError(
+            f"Odds API HTTP {e.code} (revisa ODDS_API_KEY/cuota); no se reintenta",
+            status=e.code,
+        ) from e
+    except urllib.error.URLError as e:
+        raise _TransientOddsError(f"red: {e.reason}") from e
+
+    _log(f"Odds API: status={status}, remaining={headers.get('x-requests-remaining')}")
+    if status != 200:
+        if status == 429 or status >= 500:
+            raise _TransientOddsError(f"HTTP {status}")
+        raise OddsApiError(f"Odds API HTTP {status}", status=status)
+    if not isinstance(payload, list):
+        raise OddsApiError(f"Odds API devolvió un payload inesperado: {str(payload)[:200]}")
+    return payload
 
 
 def fetch_odds_api(
@@ -534,48 +607,62 @@ def fetch_odds_api(
     qs = "&".join(f"{k}={v}" for k, v in params.items())
     req = urllib.request.Request(f"{url}?{qs}", headers={"User-Agent": "futbolmx/1.0"})
 
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        status = r.status
-        events = json.loads(r.read().decode())
-        headers = dict(r.headers)
-
-    _log(f"Odds API: status={status}, remaining={headers.get('x-requests-remaining')}")
-
-    if status != 200:
-        raise RuntimeError(f"Odds API failed: {json.dumps(events)[:200]}")
+    try:
+        events = _fetch_odds_events(req, timeout)
+    except _TransientOddsError as e:
+        raise OddsApiError(
+            f"Odds API no respondió tras 3 intentos ({e}); no se escriben odds nuevas"
+        ) from e
 
     # Save snapshot
     snapshot = {"fetched_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "events": events}
     snapshot_path = get_path("odds_api_snapshot")
+    snapshot_path.parent.mkdir(parents=True, exist_ok=True)
     with open(snapshot_path, "w", encoding="utf-8") as f:
         json.dump(snapshot, f, ensure_ascii=False, indent=1)
 
-    # 2) Flatten to rows
-    rows = []
+    if not events:
+        _log("Odds API: 0 eventos (sin jornada próxima); CSV queda solo con header")
+
+    # 2) Flatten to rows, dropping invalid prices and rows without any valid price
+    rows: list[dict[str, Any]] = []
+    discarded = 0
     for ev in events:
-        h, a = ev["home_team"], ev["away_team"]
-        ou_o, ou_u, h2h_h, h2h_d, h2h_a = [], [], [], [], []
+        if not isinstance(ev, dict):
+            discarded += 1
+            continue
+        h, a = ev.get("home_team"), ev.get("away_team")
+        if not h or not a or not ev.get("commence_time"):
+            discarded += 1
+            continue
+        ou_o: list[float] = []
+        ou_u: list[float] = []
+        h2h_h: list[float] = []
+        h2h_d: list[float] = []
+        h2h_a: list[float] = []
         line = None
 
         for bm in ev.get("bookmakers", []):
             for m in bm.get("markets", []):
-                if m["key"] == "totals":
-                    for o in m["outcomes"]:
-                        if o.get("point") == 2.5:
-                            line = 2.5
-                            if o["name"] == "Over":
-                                ou_o.append(o["price"])
-                            else:
-                                ou_u.append(o["price"])
-                elif m["key"] == "h2h":
-                    for o in m["outcomes"]:
-                        if o["name"] == h:
-                            h2h_h.append(o["price"])
-                        elif o["name"] == a:
-                            h2h_a.append(o["price"])
-                        elif o["name"].lower() == "draw":
-                            h2h_d.append(o["price"])
+                for o in m.get("outcomes", []):
+                    price = _valid_price(o.get("price"))
+                    if price is None:
+                        discarded += 1
+                        continue
+                    if m.get("key") == "totals" and o.get("point") == 2.5:
+                        line = 2.5
+                        (ou_o if o.get("name") == "Over" else ou_u).append(price)
+                    elif m.get("key") == "h2h":
+                        if o.get("name") == h:
+                            h2h_h.append(price)
+                        elif o.get("name") == a:
+                            h2h_a.append(price)
+                        elif str(o.get("name", "")).lower() == "draw":
+                            h2h_d.append(price)
 
+        if not (ou_o or ou_u or h2h_h or h2h_d or h2h_a):
+            discarded += 1
+            continue
         rows.append(
             {
                 "commence": ev["commence_time"],
@@ -593,11 +680,14 @@ def fetch_odds_api(
                 "h2h_a_med": round(_median(h2h_a), 3) if h2h_a else "",
             }
         )
+    if discarded:
+        _log(f"Odds API: {discarded} precio(s)/fila(s) inválidos descartados")
 
-    # 3) Save CSV for jornada
+    # 3) Save CSV for jornada (header always, even with 0 rows: never an empty file)
     out_csv = output_path
+    out_csv.parent.mkdir(parents=True, exist_ok=True)
     with open(out_csv, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        w = csv.DictWriter(f, fieldnames=ODDS_FIELDS)
         w.writeheader()
         w.writerows(rows)
 
@@ -614,6 +704,7 @@ def fetch_odds_api(
         "h2h_d_med",
         "h2h_a_med",
     ]
+    history_path.parent.mkdir(parents=True, exist_ok=True)
     new_file = not history_path.exists()
     with open(history_path, "a", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=hist_fields)
@@ -626,7 +717,7 @@ def fetch_odds_api(
                 )
 
     _log(f"Saved {len(rows)} odds to {out_csv}")
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows, columns=ODDS_FIELDS)
 
 
 # ------------------------------------------------------------------
@@ -637,6 +728,8 @@ def _log(msg: str) -> None:
 
 
 __all__ = [
+    "ODDS_FIELDS",
+    "OddsApiError",
     "download_football_data",
     "fetch_api_football_odds",
     "fetch_sportmonks_odds",

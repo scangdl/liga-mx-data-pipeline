@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pandas as pd
@@ -30,6 +31,30 @@ def _setup_config(config_file: Path | None = None) -> None:
         load_config()
 
 
+def _load_odds_frame(odds_path: Path) -> pd.DataFrame | None:
+    """Read the jornada odds CSV; missing/empty/header-only means no odds, not a crash."""
+    if not odds_path.exists() or odds_path.stat().st_size == 0:
+        console.print("[yellow]Sin CSV de odds (no existe o está vacío); sigo sin odds[/yellow]")
+        return None
+    try:
+        frame = pd.read_csv(odds_path)
+    except pd.errors.EmptyDataError:
+        console.print("[yellow]CSV de odds vacío; sigo sin odds[/yellow]")
+        return None
+    if frame.empty:
+        console.print("[yellow]CSV de odds sin filas (sin jornada); sigo sin odds[/yellow]")
+        return None
+    return frame
+
+
+def _odds_age_note(odds_path: Path) -> str:
+    """Describe how stale the on-disk odds are, for loud failure messages."""
+    if not odds_path.exists():
+        return "no hay CSV de odds previo en disco"
+    age_hours = (time.time() - odds_path.stat().st_mtime) / 3600
+    return f"el CSV de odds en disco tiene {age_hours:.1f} h de antigüedad (NO usarlo como fresco)"
+
+
 @app.command()
 def update(
     config: Path = typer.Option(None, "--config", "-c", help="Custom config.yaml path"),
@@ -47,12 +72,17 @@ def update(
     console.print("\n[2/5] Fetching ESPN fixtures...")
     fetch_espn_fixtures()
 
-    # 3. Fetch Odds API
+    # 3. Fetch Odds API. A failure must never pass silently with stale odds:
+    # master/features still rebuild (decay/settle need them), but the command
+    # exits 2 at the end so the scheduled job goes red and alerts.
     console.print("\n[3/5] Fetching Odds API...")
+    odds_error: Exception | None = None
     try:
         fetch_odds_api()
     except Exception as e:
-        console.print(f"[yellow]Odds API fetch failed (continuing): {e}[/yellow]")
+        odds_error = e
+        console.print(f"[red]Odds API falló: {e}[/red]")
+        console.print(f"[red]{_odds_age_note(get_path('odds_api_jornada'))}[/red]")
 
     # 4. Rebuild master
     console.print("\n[4/5] Building master dataset...")
@@ -63,6 +93,12 @@ def update(
     features_df = build_features_master(get_config().paths.data_dir / "liga_mx_master.parquet")
     features_path = get_config().paths.data_dir / "liga_mx_features.parquet"
     features_df.to_parquet(features_path, index=False)
+    if odds_error is not None:
+        console.print(
+            "\n[red]✗ Update incompleto: master/features OK, odds NO actualizadas. "
+            "No predecir/sellar con odds viejas.[/red]"
+        )
+        raise typer.Exit(2)
     console.print(f"\n[green]✓ Update complete! Features: {features_path}[/green]")
 
 
@@ -90,12 +126,14 @@ def predict(
     state = build_state_for_inference(get_path("master_parquet"))
     master = pd.read_parquet(get_path("master_parquet"))
     fixtures = fetch_espn_fixtures()
-    odds_path = get_path("odds_api_jornada")
-    odds_frame = pd.read_csv(odds_path) if odds_path.exists() else None
+    odds_frame = _load_odds_frame(get_path("odds_api_jornada"))
     predictions = predict_fixtures(market, fixtures, model, state, master, odds_frame=odds_frame)
     if predictions.empty:
-        console.print("[red]No upcoming fixtures available; no file written[/red]")
-        raise typer.Exit(1)
+        # Fuera de jornada no es un error: exit 0 para que el job no se ponga rojo.
+        console.print(
+            "[yellow]Sin fixtures próximos (fuera de jornada); no se escribe archivo[/yellow]"
+        )
+        return predictions
 
     if output is None:
         filename = "btts_jornada.csv" if market == "btts" else f"{market}_jornada.csv"
